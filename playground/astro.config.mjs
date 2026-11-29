@@ -16,7 +16,7 @@ function llmsTxt() {
   ];
 
   const toc = [
-    { anchor: 'component-structure-and-bindings', desc: '`setup` runs once in injection context; native elements resolve through `IntrinsicElements`; binding syntax (`bind:`, `model:`, `on:`); string literals vs expressions (`prop="value"` vs `count={5}`).' },
+    { anchor: 'component-structure-and-bindings', desc: '`setup` runs once in injection context; native elements resolve through `IntrinsicElements`; binding syntax (`bind:`, `model:`, `on:`).' },
     { anchor: 'element-directives', desc: 'Directives change DOM appearance/behavior; applied with `use:directive(...)`; `host` property constrains target elements.' },
     { anchor: 'template-scoped-derivations-derive', desc: 'Template-scoped reactive computations with injection context; follows the lifecycle of the enclosing view; must return a `Signal<T>`.' },
     { anchor: 'one-time-bindings-once', desc: '`once:` freezes an input at creation time — never updated afterwards.' },
@@ -26,7 +26,7 @@ function llmsTxt() {
     { anchor: 'dependency-injection-enhancements', desc: '`injectionToken` with four flavours (with factory, auto-provided, without factory, multi); `provide()` shorthand.' },
     { anchor: 'final-considerations', desc: 'Concepts impacted (ng-content, ng-template, structural directives, pipes, queries, etc.); pros and cons of the approach.' },
     { anchor: 'appendix-co-located-templates-in-angular-via-ng-files', desc: 'Rationale for `*.ng` files; co-location benefits; boilerplate tax trade-off analysis.' },
-    { anchor: 'appendix-binding-prefix-and-modifier-reference', desc: 'Canonical list of every prefix/modifier (`bind:`, `model:`, `on:`, `once:`, `class:`, `style:`, `animate:`, `use:`, `:ref`, `ref`).' },
+    { anchor: 'appendix-binding-prefix-and-modifier-reference', desc: 'Canonical list of every prefix/modifier (`bind:`, `model:`, `on:`, `once:`, `class:`, `style:`, `animate:`, `use:`, `:ref`, `ref`); string literals vs expressions (`prop="value"` vs `count={5}`).' },
     { anchor: 'appendix-relevant-github-issues', desc: 'Well-known community requests related to these proposals.' },
     { anchor: 'appendix-consuming-decorator-based-classes-sketch', desc: 'Consuming existing `@Component`/`@Directive`/`@Pipe` classes in `.ng` files; `:element` suffix for multi-selector components, `use:ClassName(...)` for directives, pipe-to-derivation wrapping.' },
   ];

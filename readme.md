@@ -47,7 +47,6 @@ Highlights:
 - 1-way: `bind:property={var}` (`bind:` can be omitted)
 - 2-way: `model:property={var}` (input / select / textarea)
 - events: `on:event_name={handler}`
-- literals: `prop="value"` is a string literal, equivalent to `prop={'value'}`; non-string inputs require expression syntax (`count={5}`, not `count="5"`)
 
 ```ts
 import { component, signal, linkedSignal, input, output } from '@angular/core';
@@ -851,6 +850,8 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 | `ref` | native elements, components | No | Captures element or component `expose` into a `ref` / `refMany`. Reserved — cannot be declared as a component binding. |
 
 `ref` is a special attribute, not a binding prefix — included here for completeness. Both `ref` and `children` are reserved at component level only; directives and derivations may use them as binding names (though not recommended).
+
+`prop="value"` is a string literal, equivalent to `prop={'value'}`. Non-string inputs require expression syntax: `count={5}`, not `count="5"`.
 
 ### Compile-time validation rules
 
