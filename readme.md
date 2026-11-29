@@ -27,7 +27,6 @@ Highlights:
 - [Component structure and bindings](#component-structure-and-bindings)
 - [Element directives](#element-directives)
 - [Template-Scoped Derivations (`@derive`)](#template-scoped-derivations-derive)
-- [Binding syntax helpers](#binding-syntax-helpers)
 - [One-time bindings (`once:`)](#one-time-bindings-once)
 - [Input-driven providers](#input-driven-providers)
 - [Expose and Template Refs](#expose-and-template-refs)
@@ -48,6 +47,7 @@ Highlights:
 - 1-way: `bind:property={var}` (`bind:` can be omitted)
 - 2-way: `model:property={var}` (input / select / textarea)
 - events: `on:event_name={handler}`
+- literals: `prop="value"` is a string literal, equivalent to `prop={'value'}`; non-string inputs require expression syntax (`count={5}`, not `count="5"`)
 
 ```ts
 import { component, signal, linkedSignal, input, output } from '@angular/core';
@@ -241,31 +241,6 @@ export const PriceSimulator = component({
         <h5>{item.desc}</h5>
         <div>Price: {price()}</div>
       }
-    };
-  },
-});
-```
-
-## Binding syntax helpers
-
-- Literal form equivalence for inputs: `prop="value"` is always a string literal — equivalent to `prop={'value'}`. Non-string inputs require expression syntax: `count={5}`, not `count="5"`.
-
-```ts
-import { component, signal } from '@angular/core';
-import { tooltip } from '@mylib/tooltip';
-
-export const SearchBox = component({
-  setup: () => {
-    const text = signal('');
-    const tip = signal('Type to search');
-
-    return @{
-      // Literal equivalence: placeholder="Search" and placeholder={'Search'} are identical
-      <input
-        type="text"
-        placeholder="Search"
-        model:value={text}
-        use:tooltip(message={tip()}) />
     };
   },
 });

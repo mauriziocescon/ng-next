@@ -16,10 +16,9 @@ function llmsTxt() {
   ];
 
   const toc = [
-    { anchor: 'component-structure-and-bindings', desc: '`setup` runs once in injection context; native elements resolve through `IntrinsicElements`; binding syntax (`bind:`, `model:`, `on:`).' },
+    { anchor: 'component-structure-and-bindings', desc: '`setup` runs once in injection context; native elements resolve through `IntrinsicElements`; binding syntax (`bind:`, `model:`, `on:`); string literals vs expressions (`prop="value"` vs `count={5}`).' },
     { anchor: 'element-directives', desc: 'Directives change DOM appearance/behavior; applied with `use:directive(...)`; `host` property constrains target elements.' },
     { anchor: 'template-scoped-derivations-derive', desc: 'Template-scoped reactive computations with injection context; follows the lifecycle of the enclosing view; must return a `Signal<T>`.' },
-    { anchor: 'binding-syntax-helpers', desc: 'Literal form equivalence: `prop="value"` is a string literal; non-string inputs require expression syntax (`count={5}`).' },
     { anchor: 'one-time-bindings-once', desc: '`once:` freezes an input at creation time — never updated afterwards.' },
     { anchor: 'input-driven-providers', desc: 'Inputs hoisted for provider initialization; `providers` receives only inputs and runs once before `setup` without injection context; registered factories resolve lazily in one.' },
     { anchor: 'expose-and-template-refs', desc: '`expose` defines a component/directive\'s public API through refs; `ref<T>()` and `refMany<T>()` for element/component/directive access.' },
@@ -36,7 +35,6 @@ function llmsTxt() {
     'Component structure and bindings',
     'Element directives',
     'Template-Scoped Derivations (`@derive`)',
-    'Binding syntax helpers',
     'One-time bindings (`once:`)',
     'Input-driven providers',
     'Expose and Template Refs',
