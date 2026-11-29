@@ -83,7 +83,7 @@ export const TextSearch = component({
 
 Any component can be used in the template; `bind:`, `model:`, and `on:` behave the same as for native elements. All required inputs / models must be provided.
 
-Unlike native elements, components have no host element and no attribute fallthrough: only declared `bindings` are accepted, anything else (`aria-*`, `class`, `id`, ...) is a compile-time error. The root is customized through `use:` directives (see [Composition](#composition-with-fragments-and-directives)).
+Unlike native elements, components have no host element and no attribute fallthrough: only declared `bindings` are accepted, anything else (`aria-*`, `class`, `id`, ...) is a compile-time error. If really needed, the root element can be customized via `use:` directives (see [Composition](#composition-with-fragments-and-directives)).
 
 ```ts
 import { component, signal } from '@angular/core';
