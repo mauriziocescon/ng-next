@@ -27,7 +27,6 @@ Highlights:
 - [Component structure and bindings](#component-structure-and-bindings)
 - [Element directives](#element-directives)
 - [Template-Scoped Derivations (`@derive`)](#template-scoped-derivations-derive)
-- [Binding syntax helpers](#binding-syntax-helpers)
 - [One-time bindings (`once:`)](#one-time-bindings-once)
 - [Input-driven providers](#input-driven-providers)
 - [Expose and Template Refs](#expose-and-template-refs)
@@ -83,6 +82,8 @@ export const TextSearch = component({
 ```
 
 Any component can be used in the template; `bind:`, `model:`, and `on:` behave the same as for native elements. All required inputs / models must be provided.
+
+Unlike native elements, components have no host element and no attribute fallthrough: only declared `bindings` are accepted, anything else (`aria-*`, `class`, `id`, ...) is a compile-time error.
 
 ```ts
 import { component, signal } from '@angular/core';
@@ -241,31 +242,6 @@ export const PriceSimulator = component({
         <h5>{item.desc}</h5>
         <div>Price: {price()}</div>
       }
-    };
-  },
-});
-```
-
-## Binding syntax helpers
-
-- Literal form equivalence for inputs: `prop="value"` is always a string literal — equivalent to `prop={'value'}`. Non-string inputs require expression syntax: `count={5}`, not `count="5"`.
-
-```ts
-import { component, signal } from '@angular/core';
-import { tooltip } from '@mylib/tooltip';
-
-export const SearchBox = component({
-  setup: () => {
-    const text = signal('');
-    const tip = signal('Type to search');
-
-    return @{
-      // Literal equivalence: placeholder="Search" and placeholder={'Search'} are identical
-      <input
-        type="text"
-        placeholder="Search"
-        model:value={text}
-        use:tooltip(message={tip()}) />
     };
   },
 });
@@ -623,7 +599,7 @@ export const Consumer = component({
   },
 });
 
-// -- button in @mylib/button --------------------
+// -- Button in @mylib/button --------------------
 import { component, input, output, computed, fragment, element } from '@angular/core';
 
 export const Button = component({
@@ -874,6 +850,8 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 | `ref` | native elements, components | No | Captures element or component `expose` into a `ref` / `refMany`. Reserved — cannot be declared as a component binding. |
 
 `ref` is a special attribute, not a binding prefix — included here for completeness. Both `ref` and `children` are reserved at component level only; directives and derivations may use them as binding names (though not recommended).
+
+`prop="value"` is a string literal, equivalent to `prop={'value'}`. Non-string inputs require expression syntax: `count={5}`, not `count="5"`.
 
 ### Compile-time validation rules
 
