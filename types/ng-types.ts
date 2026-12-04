@@ -640,8 +640,10 @@ type StrictInjectionToken =
   | InjectionToken<any>
   | AbstractCtor<any>;
 
-type InjectResult<T> =
-  DeclarationOf<T> extends ComponentInstance<any, infer E, any, any>
+// Distributes over T first, so a union of tokens maps member by member
+// (DeclarationOf<T> is not a naked type parameter).
+type InjectResult<T> = T extends unknown
+  ? DeclarationOf<T> extends ComponentInstance<any, infer E, any, any>
     ? E
     : DeclarationOf<T> extends DirectiveInstance<any, any, infer E>
       ? E
@@ -651,7 +653,8 @@ type InjectResult<T> =
           ? V
           : T extends AbstractCtor<infer V>
             ? V
-            : never;
+            : never
+  : never;
 
 export function inject<const T extends StrictInjectionToken>(
   token: T,

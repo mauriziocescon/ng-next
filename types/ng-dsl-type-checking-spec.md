@@ -1298,11 +1298,16 @@ GENERIC-INSTANTIATION(D, node)
 D = generic(<T₁ extends C₁ = D₁, ..., Tₙ extends Cₙ = Dₙ>() => decl)
 
 The checker emits one type constructor per generic declaration, its
-type parameter list copied syntactically from the factory:
+type parameter list copied syntactically from the factory. D is a const,
+so the instantiated declaration is reached through a value-type query
+with an instantiation expression, typeof D<T₁, ...>, in both the
+parameter object and the return type:
 
   ctor<T₁ extends C₁ = D₁, ...>(
-    bindings: { [k in keys(B(T))]?: UseSite<B(T)[k]> },
-  ): DeclarationOf<D<T₁, ...>>
+    bindings: { [k in keyof B]?: UseSite<B[k]> },
+  ): DeclarationOf<typeof D<T₁, ...>>
+
+  where B = the bindings of DeclarationOf<typeof D<T₁, ...>>
 
   UseSite<input<V>>        = V                  (once: alike)
   UseSite<model<V>>        = WritableSignal<V>  (model:) or V (one-way)

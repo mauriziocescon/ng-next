@@ -1384,6 +1384,16 @@ const _injectedNoExpose: void = inject(NoExpose);
 
 const _injectedTooltip: { toggle: () => void } = inject(tooltip);
 
+// A union of declaration tokens maps member by member
+declare const childOrTooltip: typeof Child | typeof tooltip;
+const _injectedUnion = inject(childOrTooltip);
+type _InjectedUnion = Assert<
+  IsEqual<
+    typeof _injectedUnion,
+    { text: Signal<string> } | { toggle: () => void }
+  >
+>;
+
 const _injectedWithFactory: { value: Signal<number>; increase: () => void } =
   inject(withFactoryToken);
 const _injectedNoFactory: string = inject(noFactoryToken);
