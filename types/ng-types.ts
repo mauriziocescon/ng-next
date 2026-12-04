@@ -340,6 +340,12 @@ export function refMany(): any {
 //
 // The declaration is never visible to setup, but the declared root type R
 // is inferred and carried in ComponentInstance so consumers can read it via ComponentRootOf.
+//
+// Static analyzability (spec §5.1 STATIC-DECLARATION, D004/D007/D008) is a
+// compiler rule, not a type: these overloads accept component(config) and
+// spreads, but the compiler requires a module-level const initialized with an
+// inline config, inline bindings/setup, and a literal providers list. The same
+// applies to directive(...) and derivation(...).
 // ────────────────────────────────────────────────────────────────
 
 type SetupReturn<E, TMarkup extends TemplateMarkup = TemplateMarkup> =

@@ -778,6 +778,7 @@ Angular templates are also not plain HTML. They require Angular-specific knowled
 If `.ng` files make co-location the default, they should still preserve Angular's strengths:
 
 - tooling and agents get stable structural markers (`component`, `directive`, `derivation`, `fragment`),
+- declarations are statically analyzable: a module-level `const` initialized with an inline config, inline `bindings` and `setup`, and a literal `providers` list — no spreads, references, or computed keys, so contracts are read from source, not inferred,
 - bindings stay explicit, statically typed, and remain the public API surface,
 - `setup` owns component-local logic and runs once at component creation,
 - provider declarations stay separate from setup/template logic,

@@ -644,6 +644,45 @@ V ⊑ T                                                  → D017 on mismatch
 TypeScript API well-formedness rules (not template-node judgments):
 
 ```
+STATIC-DECLARATION
+─────────────────────────────────────────────────────────────────
+A declaration is a call to component(...), directive(...) or
+derivation(...), identified by the resolved symbol (the function
+imported from Angular), not by its local name. Every declaration must be
+statically analyzable: the compiler reads its whole shape from source,
+without executing code and without type inference.
+
+Statically resolvable value: a literal, or an identifier bound by a
+module-level `const` (in this file or imported) to a statically
+resolvable value. Calls, spreads, conditionals and computed keys are
+not statically resolvable.
+
+Declaration site
+  the call is the initializer of a module-level `const`       → D008
+  (not created inside a function, loop, or conditional)
+
+Config
+  the argument is an object literal                            → D008
+  no spread, no computed keys                                  → D008
+  setup is an inline arrow function or function expression     → D008
+  style / styleUrl is a statically resolvable string           → D008
+
+Declaration primitives                                         → D004
+  per BINDING-PRIMITIVE-PLACEMENT (bindings, rootNode, host)
+
+Providers                                                      → D007
+  per PROVIDERS-STATIC
+
+The same rule applies to directive(...) (§7.2) and derivation(...)
+(§9.1); keys a declaration kind does not admit are already rejected by
+its TypeScript signature.
+
+Precedence: D008 is reported before any rule that inspects the config's
+contents. A setup that is not inline reports D008, and its @{ } literal
+does not also report D009.
+─────────────────────────────────────────────────────────────────
+
+
 SETUP-RETURN
 ─────────────────────────────────────────────────────────────────
 setup returns: M | { template: M } | { template: M, expose: E }
@@ -674,12 +713,49 @@ The selected input signals retain their declared value types, including
 undefined for optional inputs.
 
 
+PROVIDERS-STATIC
+─────────────────────────────────────────────────────────────────
+For component(...) and directive(...), when providers is present:
+
+  providers is an inline arrow function or function expression
+  its body is an array literal, or a block whose only statement is
+    `return <array literal>;`
+  each element is a direct call provide(token) or provide(token, factory)
+  no spread, no conditional elements, no holes
+  token is an identifier (optionally namespace-qualified, `ns.Token`)
+    resolving to a module-level class declaration, or to a const
+    initialized by injectionToken(...), injectionToken.multi(...) or
+    new InjectionToken(...)
+Violation → D007
+
+Factories are ordinary TypeScript: they may contain any logic and read
+inputs. Only the list itself — which tokens, how many, in what order —
+must be static.
+
+
 BINDING-PRIMITIVE-PLACEMENT
 ─────────────────────────────────────────────────────────────────
 input(), input.required(), model(), output(), fragment() and
-fragment.required() may appear only as values of the `bindings` record of
-component(...), directive(...) or derivation(...).
-Calling one anywhere else — in setup, providers, or module scope — is → D004.
+fragment.required() may appear only as direct property values of the
+`bindings` object literal of component(...), directive(...) or
+derivation(...).
+
+  bindings is an object literal                    (not a reference)
+  keys are identifiers or string literals          (no computed keys)
+  no spread
+  each value is a direct call to a binding primitive
+                                                   (no conditionals,
+                                                    no wrapper calls)
+
+element<T>() may appear only as the direct value of `rootNode`.
+A directive's `host` must be a direct ref<H>() call.
+
+Calling a binding primitive or element() anywhere else — in setup,
+providers, or module scope — or breaking any premise above → D004.
+
+Since a primitive cannot be called outside `bindings`, a shared record
+(`bindings: shared` or `...shared`) is rejected at its own definition
+as well: there is no static way to reuse bindings.
 
 
 RESERVED-COMPONENT-BINDINGS
@@ -751,12 +827,13 @@ injection context using Angular's normal provider semantics. Input changes do no
 rerun the callback, rebuild registrations, or automatically recreate services;
 retained input signals remain readable.
 
-Token identities, registration count/order, and provider kinds must be fixed across
-instances, preserving repeated multi-token order. Closures and values may depend
-on inputs, including conditional logic inside factories; input-dependent token/list
-selection is unsupported. Neither once-per-instance execution nor `Provider[]`
-enforces this invariant. Compiler analysis and any syntax restrictions remain
-undecided; these sketches do not implement that check.
+Token identities, registration count/order, and provider kinds are fixed across
+instances, preserving repeated multi-token order. PROVIDERS-STATIC enforces this
+by construction: the list is an array literal of direct `provide(...)` calls with
+statically resolvable tokens, so it cannot vary per instance. Closures and values
+may depend on inputs, including conditional logic inside factories;
+input-dependent token/list selection is rejected (D007). The TypeScript sketches
+in `ng-types.ts` cannot express this; it is a compiler check.
 
 ---
 
@@ -874,6 +951,9 @@ Without a bindings record:
   providers?: () => Provider[]
 
 InputsOnly uses PROVIDERS-INPUTS-ONLY (§5.1); excluded binding access → D007.
+The list itself follows PROVIDERS-STATIC (§5.1) → D007.
+The declaration follows STATIC-DECLARATION (§5.1): `host` a direct
+ref<H>() call, `bindings` an object literal, `setup` inline → D004 / D008.
 The callback must return Angular Provider[]; other type mismatches → D017.
 Host context and setup's expose result are not callback arguments.
 Provider semantics follow §5.1.
@@ -981,6 +1061,9 @@ Model, output or fragment binding → D033
 
 A derivation has no DOM surface — no host, no events, no content — so the
 only binding kind that means anything is an input.
+
+The declaration follows STATIC-DECLARATION (§5.1): `bindings` an object
+literal (D004), `setup` inline (D008).
 ─────────────────────────────────────────────────────────────────
 ```
 
@@ -1149,11 +1232,11 @@ BindingKind<V> =
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | `input()`/`output()`/`model()`/`fragment()` called outside `bindings` | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, spread, computed key); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
-| D007 | Declaration | Component/directive `providers` reads model/output/fragment bindings | Error |
-| D008 | Declaration | Setup does not return `TemplateMarkup` or `{ template }` | Error |
+| D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
+| D008 | Declaration | Declaration is not statically analyzable (not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string), or setup does not return `TemplateMarkup` or `{ template }` | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
 | D010 | Binding: Existence | Unknown attribute/property on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
@@ -1218,6 +1301,17 @@ const Broken = component({
   },
 });
 
+// D004 — bindings not written inline
+const shared = { disabled: input(false) };          // ❌ D004: primitive outside bindings
+export const RefBindings = component({ bindings: shared, setup: () => @{} })         // ❌ D004: bindings is a reference
+export const SpreadBindings = component({ bindings: { ...shared }, setup: () => @{} })  // ❌ D004: spread
+export const ComputedKey = component({ bindings: { [key]: input() }, setup: () => @{} }) // ❌ D004: computed key
+export const CondBinding = component({ bindings: { v: flag ? input(1) : input(2) }, setup: () => @{} }) // ❌ D004: conditional
+
+// D004 — rootNode / host not a direct call
+const root = element<HTMLButtonElement>();          // ❌ D004
+export const d = directive({ host: myHost, setup: () => {} })  // ❌ D004: host must be a direct ref<H>() call
+
 // D005 — children is not a fragment
 bindings: { children: input<string>() } // ❌ D005
 
@@ -1225,10 +1319,32 @@ bindings: { children: input<string>() } // ❌ D005
 bindings: { ref: input<string>() } // ❌ D006
 
 // D007 — component or directive providers reads non-input
-providers: (inputs) => { inputs.selected; return []; } // ❌ D007
+providers: (inputs) => [provide(Store, () => new Store(inputs.selected))] // ❌ D007: selected is a model
+
+// D007 — providers list not statically analyzable
+providers: () => sharedProviders                                   // ❌ D007: not an array literal
+providers: ({ mode }) => [mode() ? provide(A) : provide(B)]        // ❌ D007: conditional element
+providers: () => [...baseProviders, provide(Store)]                // ❌ D007: spread
+providers: () => [provide(pickToken())]                            // ❌ D007: token not resolvable
+providers: () => { const p = [provide(A)]; return p; }             // ❌ D007: extra statements
+// Permitted: logic and input reads inside factories
+providers: ({ mode }) => [provide(Api, () => mode() === 'mock' ? new MockApi() : new HttpApi())] // ✅
 
 // D008 — invalid setup return
 component({ setup: () => ({ expose: {} }) }) // ❌ D008
+
+// D008 — declaration not statically analyzable
+const config = { setup: () => @{ <span>X</span> } };
+export const A = component(config);                      // ❌ D008: config is a reference
+export const B = component({ ...base, setup: () => @{} }); // ❌ D008: spread
+export const C = component({ setup: sharedSetup });      // ❌ D008: setup not inline
+export const D = component({ style: theme(), setup: () => @{} }); // ❌ D008: style not resolvable
+function makeComponent() {
+  return component({ setup: () => @{} });                // ❌ D008: not a module-level const
+}
+// Permitted: a const string is statically resolvable
+const CSS = `.x { color: red; }`;
+export const E = component({ style: CSS, setup: () => @{} }); // ✅
 
 // D009 — multiple @{ } literals / early return with markup
 const Bad = component({
