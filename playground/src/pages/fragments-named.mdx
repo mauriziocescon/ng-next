@@ -36,7 +36,7 @@ export const Consumer = component({
 export const Menu = component({
   bindings: {
     items: input.required<{ id: string; desc: string }[]>(),
-    menuItem: fragment.required<[{ id: string; desc: string }]>(),
+    menuItem: fragment.required<[item: { id: string; desc: string }]>(),
   },
   setup: ({ items, menuItem }) => @{
     <h1>Total items: {items().length}</h1>
@@ -49,5 +49,5 @@ export const Menu = component({
 ```
 
 <div class="annotation" role="note">
-  <strong>Type-safe slots:</strong> the fragment's parameter list is typed at the declaration site. The component reads and invokes <code>menuItem()(item)</code> — the compiler checks the argument matches <code>[{'{'}id: string; desc: string{'}'}]</code>. No <code>let-*</code>, no <code>ng-template</code>, no <code>ngTemplateGuard</code>.
+  <strong>Type-safe slots:</strong> the fragment's parameter list is typed at the declaration site. The component reads and invokes <code>menuItem()(item)</code> — the compiler checks the argument matches <code>[item: {'{'}id: string; desc: string{'}'}]</code>. Fragment parameters are always <code>void</code> or a labeled tuple: the label names the parameter for tooling, arguments match positionally.
 </div>

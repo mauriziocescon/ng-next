@@ -613,8 +613,9 @@ The proposal distinguishes three things:
 Component delivery can be by source-valued prop, inline named `@fragment`, or
 implicit `children`. `children` must be `FragmentBinding<void>`. Directive bindings
 can receive sources by value, but cannot declare inline fragments inside `use:`.
-The argument convention is positional: `void` means zero arguments, a tuple means
-that tuple's arguments, and an open array type means one array payload.
+The argument convention is positional: `void` means zero arguments, and a labeled
+tuple (`[item: Item, index: number]`) means that tuple's arguments. There is no
+other form; an array payload is an ordinary element (`[rows: Row[]]`).
 
 A runtime source needs reusable template identity, the particular lexical
 instance/capture environment, and declaration-view/container links (or equivalent

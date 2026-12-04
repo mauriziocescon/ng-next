@@ -43,7 +43,7 @@ const annotations = [
   },
   {
     token: 'component({',
-    explanation: 'Factory function, not a class. Config shape: bindings → rootNode → setup → providers → style / styleUrl.',
+    explanation: 'Factory function, not a class. Config shape: bindings → rootNode → setup → providers → style / styleUrl. Must be statically analyzable: a module-level const with an inline config and inline bindings — no spreads, references, or computed keys.',
     category: 'keyword',
   },
   {

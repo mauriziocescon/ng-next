@@ -53,40 +53,30 @@ declare const FRAGMENT_OPTIONAL: unique symbol;
 declare const FRAGMENT_REQUIRED: unique symbol;
 declare const FRAGMENT_SOURCE: unique symbol;
 
-type IsTuple<T extends readonly unknown[]> = number extends T['length']
-  ? false
-  : true;
+export type FragmentParams = void | [unknown, ...unknown[]];
 
-// Tuple types declare the fragment's parameter list. Open array types are
-// treated as a single array payload, not as a variadic list of array items.
-type FragmentArgs<T> = [T] extends [void]
-  ? []
-  : T extends readonly unknown[]
-    ? IsTuple<T> extends true
-      ? [...T]
-      : [T]
-    : [T];
+type FragmentArgs<T extends FragmentParams> = T extends unknown[] ? T : [];
 
-export type Fragment<T = void> = {
+export type Fragment<T extends FragmentParams = void> = {
   (...args: FragmentArgs<T>): TemplateMarkup;
   readonly [FRAGMENT_SOURCE]: true;
 };
 
-export type OptionalFragmentBinding<T> = {
+export type OptionalFragmentBinding<T extends FragmentParams> = {
   readonly [FRAGMENT]: T;
   readonly [FRAGMENT_OPTIONAL]: true;
 };
-export type RequiredFragmentBinding<T> = {
+export type RequiredFragmentBinding<T extends FragmentParams> = {
   readonly [FRAGMENT]: T;
   readonly [FRAGMENT_REQUIRED]: true;
 };
-export type FragmentBinding<T> =
+export type FragmentBinding<T extends FragmentParams> =
   | OptionalFragmentBinding<T>
   | RequiredFragmentBinding<T>;
 
-export declare function fragment<T>(): OptionalFragmentBinding<T>;
+export declare function fragment<T extends FragmentParams>(): OptionalFragmentBinding<T>;
 export declare namespace fragment {
-  export function required<T>(): RequiredFragmentBinding<T>;
+  export function required<T extends FragmentParams>(): RequiredFragmentBinding<T>;
 }
 
 declare const ELEMENT: unique symbol;
@@ -241,9 +231,9 @@ type InputKeys<B> = {
 type InputsOnly<B> = Pick<B, InputKeys<B>>;
 
 type SetupBindingValue<V> =
-  V extends RequiredFragmentBinding<infer T>
+  V extends RequiredFragmentBinding<infer T extends FragmentParams>
     ? Signal<Fragment<T>>
-    : V extends OptionalFragmentBinding<infer T>
+    : V extends OptionalFragmentBinding<infer T extends FragmentParams>
       ? Signal<Fragment<T> | undefined>
       : V;
 

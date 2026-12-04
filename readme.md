@@ -478,7 +478,7 @@ import { component, input, fragment } from '@angular/core';
 export const Menu = component({
   bindings: {
     items: input.required<{ id: string, desc: string }[]>(),
-    menuItem: fragment.required<[{ id: string, desc: string }]>(),
+    menuItem: fragment.required<[item: { id: string, desc: string }]>(),
   },
   setup: ({ items, menuItem }) => @{
     <h1> Total items: {items().length} </h1>
@@ -809,7 +809,7 @@ export const DataTable = component({
     rows: input.required<Row[]>(),
     selected: model<Row | null>(),
     sort: output<SortEvent>(),
-    rowTemplate: fragment<[Row]>(),
+    rowTemplate: fragment<[row: Row]>(),
   },
   setup: ({ rows, selected, sort, rowTemplate }) => {
     const sorted = linkedSignal(() => defaultSort(rows()));

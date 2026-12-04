@@ -116,7 +116,7 @@ type OptIsReq =
 const _optIsReq: OptIsReq = 'OK';
 
 declare const voidFragmentSource: Fragment<void>;
-declare const rowFragmentSource: Fragment<[Item]>;
+declare const rowFragmentSource: Fragment<[item: Item]>;
 declare const optionalFragmentDeclaration: OptionalFragmentBinding<void>;
 declare const requiredFragmentDeclaration: RequiredFragmentBinding<void>;
 
@@ -132,9 +132,9 @@ const _sourceAsBinding: ComponentBindingValue = voidFragmentSource;
 // @ts-expect-error ordinary signals cannot replace binding declarations
 const _signalAsBinding: ComponentBindingValue = signal(voidFragmentSource);
 
-declare const acceptsStringsOrNumbers: Fragment<[string | number]>;
+declare const acceptsStringsOrNumbers: Fragment<[value: string | number]>;
 // Callable source compatibility is contravariant in its arguments.
-const _acceptsStringSource: Fragment<[string]> = acceptsStringsOrNumbers;
+const _acceptsStringSource: Fragment<[value: string]> = acceptsStringsOrNumbers;
 
 // ────────────────────────────────────────────────────────────────
 // 3. INTRINSIC ELEMENT HOST CONTRACT
@@ -390,7 +390,7 @@ const _NegRefReserved = component({
 
 const RenderItem = component({
   bindings: {
-    itemTpl: fragment.required<[Item]>(),
+    itemTpl: fragment.required<[item: Item]>(),
   },
   setup: ({ itemTpl }) => {
     const _ok = itemTpl()({ id: '1', desc: 'A' });
@@ -417,25 +417,20 @@ const RenderVoidFragment = component({
 
 const RenderTupleFragment = component({
   bindings: {
-    itemTpl: fragment.required<[Item]>(),
-    indexedItemTpl: fragment.required<[Item, number]>(),
-    readonlyItemTpl: fragment.required<readonly [Item]>(),
+    itemTpl: fragment.required<[item: Item]>(),
+    indexedItemTpl: fragment.required<[item: Item, index: number]>(),
   },
-  setup: ({ itemTpl, indexedItemTpl, readonlyItemTpl }) => {
+  setup: ({ itemTpl, indexedItemTpl }) => {
     const item: Item = { id: '1', desc: 'A' };
     const _singleArgs: Assert<
-      IsEqual<Parameters<ReturnType<typeof itemTpl>>, [Item]>
+      IsEqual<Parameters<ReturnType<typeof itemTpl>>, [item: Item]>
     > = true;
     const _multiArgs: Assert<
-      IsEqual<Parameters<ReturnType<typeof indexedItemTpl>>, [Item, number]>
-    > = true;
-    const _readonlyTupleArgs: Assert<
-      IsEqual<Parameters<ReturnType<typeof readonlyItemTpl>>, [Item]>
+      IsEqual<Parameters<ReturnType<typeof indexedItemTpl>>, [item: Item, index: number]>
     > = true;
 
     itemTpl()(item);
     indexedItemTpl()(item, 0);
-    readonlyItemTpl()(item);
     // @ts-expect-error tuple fragment requires the declared argument
     itemTpl()();
     // @ts-expect-error tuple fragment does not accept extra arguments
@@ -446,35 +441,48 @@ const RenderTupleFragment = component({
   },
 });
 
+// An array payload is an ordinary tuple element: [rows: Item[]].
 const RenderArrayPayloadFragment = component({
   bindings: {
-    rowsTpl: fragment.required<Item[]>(),
-    readonlyRowsTpl: fragment.required<readonly Item[]>(),
+    rowsTpl: fragment.required<[rows: Item[]]>(),
+    readonlyRowsTpl: fragment.required<[rows: readonly Item[]]>(),
   },
   setup: ({ rowsTpl, readonlyRowsTpl }) => {
     const item: Item = { id: '1', desc: 'A' };
     const rows: Item[] = [item];
     const readonlyRows: readonly Item[] = rows;
     const _arrayArgs: Assert<
-      IsEqual<Parameters<ReturnType<typeof rowsTpl>>, [Item[]]>
+      IsEqual<Parameters<ReturnType<typeof rowsTpl>>, [rows: Item[]]>
     > = true;
     const _readonlyArrayArgs: Assert<
-      IsEqual<Parameters<ReturnType<typeof readonlyRowsTpl>>, [readonly Item[]]>
+      IsEqual<Parameters<ReturnType<typeof readonlyRowsTpl>>, [rows: readonly Item[]]>
     > = true;
 
     rowsTpl()(rows);
     readonlyRowsTpl()(readonlyRows);
-    // @ts-expect-error open array fragment requires the whole array payload
+    // @ts-expect-error array payload requires the whole array
     rowsTpl()(item);
-    // @ts-expect-error open array fragment is not variadic
+    // @ts-expect-error array payload is not variadic
     rowsTpl()(item, item);
-    // @ts-expect-error open array fragment still requires its payload
+    // @ts-expect-error array payload still requires its argument
     rowsTpl()();
     // @ts-expect-error readonly array payload still expects an array, not an item
     readonlyRowsTpl()(item);
     return tmpl;
   },
 });
+
+// Removed forms: each has exactly one replacement.
+// @ts-expect-error no single-value shorthand — write [item: Item]
+fragment<Item>();
+// @ts-expect-error no open-array shorthand — write [rows: Item[]]
+fragment.required<Item[]>();
+// @ts-expect-error no readonly tuple — write [item: Item]
+fragment<readonly [Item]>();
+// @ts-expect-error no empty tuple — write void
+fragment.required<[]>();
+// @ts-expect-error Fragment<T> follows the same rule
+declare const _shorthandSource: Fragment<Item>;
 
 const InputDefaults = component({
   bindings: {
@@ -501,16 +509,16 @@ const DataTable = component({
     rows: input.required<Row[]>(),
     selected: model<Row | null>(),
     sort: output<{ key: string }>(),
-    rowTemplate: fragment<[Row]>(),
+    rowTemplate: fragment<[row: Row]>(),
   },
   setup: ({ rows, selected, sort, rowTemplate }) => {
     const _rows: Row[] = rows();
     const _sel: Row | null | undefined = selected();
     sort.emit({ key: 'id' });
 
-    const _frag: Signal<Fragment<[Row]> | undefined> = rowTemplate;
+    const _frag: Signal<Fragment<[row: Row]> | undefined> = rowTemplate;
     const _args: Assert<
-      IsEqual<Parameters<NonNullable<ReturnType<typeof rowTemplate>>>, [Row]>
+      IsEqual<Parameters<NonNullable<ReturnType<typeof rowTemplate>>>, [row: Row]>
     > = true;
     const _rendered: TemplateMarkup | undefined = rowTemplate()?.(rows()[0]);
     // @ts-expect-error optional parameterized fragment still requires its argument
@@ -760,13 +768,13 @@ const directiveWithFragment = directive({
 const directiveWithOptionalFragment = directive({
   host: ref<HTMLElement>(),
   bindings: {
-    content: fragment<[Item]>(),
+    content: fragment<[item: Item]>(),
   },
   setup: ({ content }) => {
     type _DirectiveOptionalFragmentSignal = Assert<
-      IsEqual<typeof content, Signal<Fragment<[Item]> | undefined>>
+      IsEqual<typeof content, Signal<Fragment<[item: Item]> | undefined>>
     >;
-    const _source: Fragment<[Item]> | undefined = content();
+    const _source: Fragment<[item: Item]> | undefined = content();
     const _rendered: TemplateMarkup | undefined = content()?.({
       id: '1', desc: 'A',
     });

@@ -675,6 +675,7 @@ Config
 
 Declaration primitives                                         → D004
   per BINDING-PRIMITIVE-PLACEMENT (bindings, rootNode, host)
+  and FRAGMENT-PARAMS (fragment type arguments)
 
 Providers                                                      → D007
   per PROVIDERS-STATIC
@@ -764,6 +765,31 @@ providers, or module scope — or breaking any premise above → D004.
 Since a primitive cannot be called outside `bindings`, a shared record
 (`bindings: shared` or `...shared`) is rejected at its own definition
 as well: there is no static way to reuse bindings.
+
+
+FRAGMENT-PARAMS
+─────────────────────────────────────────────────────────────────
+The type argument of fragment<T>() / fragment.required<T>() is written
+inline and is exactly one of:
+
+  void                                  no parameters
+  [p₁: T₁, ..., pₙ: Tₙ]   (n ≥ 1)       a labeled tuple
+
+  every element is labeled
+  no optional elements (p?: T), no rest elements (...p: T[])
+  not readonly, not empty ([] is written void)
+  not a type alias or any other indirection
+Violation → D004
+
+An array payload is an ordinary element: [rows: Row[]].
+
+The type constraint in `ng-types.ts` (FragmentParams) rejects the
+non-tuple, readonly and empty forms; labels, optional and rest elements
+are not observable as types, so the compiler checks them syntactically.
+Labels are documentation: they reach the callable signature and the
+generated contract, but D026 matches arguments positionally — an inline
+@fragment's parameter names need not equal the binding's labels.
+─────────────────────────────────────────────────────────────────
 
 
 RESERVED-COMPONENT-BINDINGS
@@ -1100,8 +1126,9 @@ standalone: it declares a name without delivering it.
 
 In both cases introduces name : Fragment<T> in its lexical
 template scope. T is derived from declared parameters: 0 params → void,
-n params → [T₁, ..., Tₙ]. Visible to every sibling in the child-list where it
-is declared and to their descendants; not visible outside it.
+n params → [p₁: T₁, ..., pₙ: Tₙ], labeled with the parameter names — the
+same form FRAGMENT-PARAMS requires of a binding. Visible to every sibling
+in the child-list where it is declared and to their descendants; not visible outside it.
 ─────────────────────────────────────────────────────────────────
 ```
 
@@ -1216,11 +1243,9 @@ LET
 ```
 FragmentArgs<T> =
   T = void                         → []
-  T is tuple [T₁, ..., Tₙ]       → [T₁, ..., Tₙ]
-  T is readonly tuple             → [T₁, ..., Tₙ]   (readonly is dropped)
-  T is array A[] (non-tuple)      → [A[]]
-  T is readonly array (non-tuple) → [readonly A[]]
-  otherwise                        → [T]
+  T = [p₁: T₁, ..., pₙ: Tₙ]       → [p₁: T₁, ..., pₙ: Tₙ]
+
+There is no other case: FRAGMENT-PARAMS (§5.1) admits only these two forms.
 
 
 BindingKind<V> =
@@ -1240,7 +1265,7 @@ BindingKind<V> =
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument not `void` or an inline labeled tuple | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
@@ -1321,6 +1346,14 @@ export const Sorted = component({
   bindings: { sort: output<SortEvent>() } satisfies Sortable,
   setup: () => @{},
 }); // ✅
+
+// D004 — fragment parameters not `void` or an inline labeled tuple
+bindings: { row: fragment<Item>() }                 // ❌ D004: write [item: Item]
+bindings: { rows: fragment<Item[]>() }              // ❌ D004: write [rows: Item[]]
+bindings: { row: fragment<[Item]>() }               // ❌ D004: unlabeled
+bindings: { row: fragment<[item: Item, i?: number]>() } // ❌ D004: optional element
+bindings: { row: fragment<RowArgs>() }              // ❌ D004: alias, not inline
+bindings: { row: fragment<[item: Item, index: number]>() } // ✅
 
 // D004 — rootNode / host not a direct call
 const root = element<HTMLButtonElement>();          // ❌ D004
@@ -1462,8 +1495,8 @@ const Button = component({
 <Button use:tooltip(message={'External'}) /> // ❌ D025: collides on Button's root
 
 // D026 — fragment arg mismatch at the invocation (§10.3).
-// A receiver declared with fragment.required<[string, number]>() receives
-// row : Signal<Fragment<[string, number]>>. Read it, then invoke the source:
+// A receiver declared with fragment.required<[label: string, index: number]>()
+// receives row : Signal<Fragment<[label: string, index: number]>>. Read it, then invoke the source:
 @render(row()(item))        // ❌ D026: 1 argument, expected 2
 @render(row()(label, 0))    // ✅
 
@@ -1471,7 +1504,7 @@ const Button = component({
 // parameter list must match the parent binding it is delivered to
 <List>
   @fragment row(i: Item) { <span>{i.name}</span> }  // ❌ D026 if List declares
-</List>                                             //    row: fragment.required<[Item, number]>()
+</List>                                             //    row: fragment.required<[item: Item, index: number]>()
 
 // D027 — no matching parent fragment binding
 <Card title={'X'}>@fragment footer() { <p>X</p> }</Card> // ❌ D027
