@@ -39,7 +39,7 @@ export const Button = component({
     type: input<'button' | 'submit' | 'reset'>('button'),
     disabled: input<boolean>(false),
     click: output<void>(),
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ type, disabled, click, children }) => @{
     <button

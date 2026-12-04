@@ -283,8 +283,8 @@ U ⊑ ((e: T) → void)                                   → D017 on mismatch
 CHECK-FRAGMENT(Γ, B, frag)
 ─────────────────────────────────────────────────
 frag.name ∈ keys(B)
-B[frag.name] : FragmentBinding<T>                          → D027 if absent
-frag.parameters match FragmentArgs<T> positionally         → D026
+B[frag.name] : FragmentBinding<F>                          → D027 if absent
+frag.parameters match FragmentArgs<F> positionally         → D026
 Γ' = Γ ∪ { paramᵢ.name : Tᵢ }
 CHECK-NODES(Γ', frag.children)
 ─────────────────────────────────────────────────
@@ -296,7 +296,7 @@ name without delivering it and is checked by FRAGMENT-DEF (§10.1) instead.
 The by-value form `name={expr}` is CHECK-FRAGMENT-PROP (§10.2).
 
 The `children` binding name is reserved at **declaration** time (D005): if
-present in a component's `bindings`, it must be a `FragmentBinding<void>`.
+present in a component's `bindings`, it must be a `FragmentBinding<() => void>`.
 Call-site delivery rules for all fragments (including `children`) are in §10.2.
 
 ### 3.5 Required Bindings Check
@@ -308,7 +308,7 @@ required(k) is a property of how k was declared, not of its type:
 
   input.required<T>()    required     input<T>() / input<T>(d)  optional
   model.required<T>()    required     model<T>()                optional
-  fragment.required<T>() required     fragment<T>()             optional
+  fragment.required<F>() required     fragment<F>()             optional
 
 ∀ k ∈ keys(B) where required(k):
   BindingKind<B[k]> = input     → k ∈ provided_inputs
@@ -322,7 +322,7 @@ Violation → D015 (component), D016 (directive), D031 (derivation)
 `provided_fragments` includes all delivery mechanisms defined in §10.2.
 
 Note that only fragment binding declarations carry required-ness in the type:
-`RequiredFragmentBinding<T>` and `OptionalFragmentBinding<T>` are nominally
+`RequiredFragmentBinding<F>` and `OptionalFragmentBinding<F>` are nominally
 distinct (`ng-types.ts`). Angular erases it for inputs and models —
 `input.required<User>()` and `input<User>(d)` are both `InputSignal<User>` —
 so a checker must read `required(k)` from the declaration site. There is no
@@ -602,7 +602,7 @@ node.animations ≠ []     → D034
 ∀ frag ∈ node.fragments where frag.origin = "inline":
   CHECK-FRAGMENT(Γ, B, frag)
 ∀ frag ∈ node.fragments where frag.origin = "implicitChildren":
-  B["children"] : FragmentBinding<void>                    → D027
+  B["children"] : FragmentBinding<() => void>                    → D027
   CHECK-NODES(Γ, frag.children)
 ∀ ref ∈ node.references:   CHECK-REF(Γ, E, ref)
 node.children = []         (nested content is lowered to the
@@ -675,7 +675,7 @@ Config
 
 Declaration primitives                                         → D004
   per BINDING-PRIMITIVE-PLACEMENT (bindings, rootNode, host)
-  and FRAGMENT-PARAMS (fragment type arguments)
+  and FRAGMENT-SIGNATURE (fragment type arguments)
 
 Providers                                                      → D007
   per PROVIDERS-STATIC
@@ -767,34 +767,42 @@ Since a primitive cannot be called outside `bindings`, a shared record
 as well: there is no static way to reuse bindings.
 
 
-FRAGMENT-PARAMS
+FRAGMENT-SIGNATURE
 ─────────────────────────────────────────────────────────────────
-The type argument of fragment<T>() / fragment.required<T>() is written
-inline and is exactly one of:
+The type argument of fragment<F>() / fragment.required<F>() is required,
+written inline, and is a function type:
 
-  void                                  no parameters
-  [p₁: T₁, ..., pₙ: Tₙ]   (n ≥ 1)       a labeled tuple
+  (p₁: T₁, ..., pₙ: Tₙ) => void        n ≥ 0; () => void for no parameters
 
-  every element is labeled
-  no optional elements (p?: T), no rest elements (...p: T[])
-  not readonly, not empty ([] is written void)
+  every parameter is named and typed
+  no optional parameters (p?: T), no rest parameters (...p: T[])
+  no type parameters, no `this` parameter
+  the return type is written `void`
   not a type alias or any other indirection
 Violation → D004
 
-An array payload is an ordinary element: [rows: Row[]].
+An array payload is an ordinary parameter: (rows: Row[]) => void.
 
-The type constraint in `ng-types.ts` (FragmentParams) rejects the
-non-tuple, readonly and empty forms; labels, optional and rest elements
-are not observable as types, so the compiler checks them syntactically.
-Labels are documentation: they reach the callable signature and the
-generated contract, but D026 matches arguments positionally — an inline
-@fragment's parameter names need not equal the binding's labels.
+`ng-types.ts` enforces most of this as types: a missing type argument,
+a non-void return, and optional or rest parameters make fragment()
+return a FragmentSignatureError whose message names the rule; a non-
+function type argument fails the FragmentSignature constraint; an
+unnamed parameter is TS7051 under `strict`. Aliases, type parameters,
+`this` parameters, and the literal spelling of `void` are checked by the
+compiler.
+
+The return type carries no meaning — invoking a source yields opaque
+TemplateMarkup (§10.1) — and is fixed to `void` so there is one way to
+write it. Parameter names are documentation: they reach the callable
+signature and the generated contract, but D026 matches arguments
+positionally — an inline @fragment's parameter names need not equal the
+binding's.
 ─────────────────────────────────────────────────────────────────
 
 
 RESERVED-COMPONENT-BINDINGS
 ─────────────────────────────────────────────────────────────────
-if "children" ∈ keys(B):  B["children"] : FragmentBinding<void>   → D005 otherwise
+if "children" ∈ keys(B):  B["children"] : FragmentBinding<() => void>   → D005 otherwise
 
 if "ref" ∈ keys(B) (component only):  → D006
 ─────────────────────────────────────────────────────────────────
@@ -947,8 +955,8 @@ Fragment-specific check for directives:
 CHECK-DIRECTIVE-FRAGMENT(Γ, B_D, frag)
 ─────────────────────────────────────────────────
 CHECK-FRAGMENT-PROP(Γ, B_D, frag)                      (§10.2)
-  required declaration → source must be Fragment<T>
-  optional declaration → source may be Fragment<T> | undefined
+  required declaration → source must be Fragment<F>
+  optional declaration → source may be Fragment<F> | undefined
   once: is rejected                                  → D020
 ─────────────────────────────────────────────────
 ```
@@ -1124,11 +1132,11 @@ standalone: it declares a name without delivering it.
   Γ' = Γ ∪ { p₁: T₁, ..., pₙ: Tₙ }
   CHECK-NODES(Γ', children)
 
-In both cases introduces name : Fragment<T> in its lexical
-template scope. T is derived from declared parameters: 0 params → void,
-n params → [p₁: T₁, ..., pₙ: Tₙ], labeled with the parameter names — the
-same form FRAGMENT-PARAMS requires of a binding. Visible to every sibling
-in the child-list where it is declared and to their descendants; not visible outside it.
+In both cases introduces name : Fragment<F> in its lexical
+template scope, where F = (p₁: T₁, ..., pₙ: Tₙ) => void — the declared
+parameter list (() => void for none), the same form FRAGMENT-SIGNATURE
+requires of a binding. Visible to every sibling in the child-list where it
+is declared and to their descendants; not visible outside it.
 ─────────────────────────────────────────────────────────────────
 ```
 
@@ -1145,8 +1153,8 @@ A standalone declaration is the DSL's local named template — the role
 Parameter type annotations are ordinary TypeScript types, carried as written
 and resolved by TypeScript in Γ (§2).
 
-`Fragment<T>` is a branded callable source returning opaque `TemplateMarkup`.
-It is distinct from `FragmentBinding<T>`, which is non-callable declaration
+`Fragment<F>` is a branded callable source returning opaque `TemplateMarkup`.
+It is distinct from `FragmentBinding<F>`, which is non-callable declaration
 metadata. Requiredness belongs to the receiving binding declaration, not to a
 lexical source. Local sources are invoked directly, as `row(item)` above;
 received sources are read through signals before invocation (§10.2).
@@ -1163,24 +1171,24 @@ CHECK-FRAGMENT-PROP(Γ, B, prop)
 prop.name ∈ keys(B)                                        → D011 if absent
 prop.once = false                                          → D020 otherwise
 
-B[prop.name] : RequiredFragmentBinding<T>
-  Γ ⊢ prop.value : U   U ⊑ Fragment<T>                     → D017 on mismatch
+B[prop.name] : RequiredFragmentBinding<F>
+  Γ ⊢ prop.value : U   U ⊑ Fragment<F>                     → D017 on mismatch
 
-B[prop.name] : OptionalFragmentBinding<T>
-  Γ ⊢ prop.value : U   U ⊑ Fragment<T> | undefined         → D017 on mismatch
+B[prop.name] : OptionalFragmentBinding<F>
+  Γ ⊢ prop.value : U   U ⊑ Fragment<F> | undefined         → D017 on mismatch
 ─────────────────────────────────────────────────
 ```
 
 **Inline:** `@fragment name(...) { ... }` as a direct child of a component
 element, delivered to the matching binding and checked by CHECK-FRAGMENT
 (§3.4).
-- Parent must have binding `name: FragmentBinding<T>` → D027
+- Parent must have binding `name: FragmentBinding<F>` → D027
 - The same name must not also arrive as a fragment prop → D012
 - No duplicate inline fragment with the same name → D028
 
 **Implicit children:** non-fragment direct child content inside
 `<Component>...</Component>`, lowered to a fragment named `children` with
-origin `implicitChildren`. Parent must have `children: FragmentBinding<void>`
+origin `implicitChildren`. Parent must have `children: FragmentBinding<() => void>`
 → D027.
 
 All three work for `children`. Providing the same fragment name through more
@@ -1197,8 +1205,8 @@ RENDER
 Γ ⊢ expr : TemplateMarkup | undefined
 
 if expr is a fragment invocation f(a₁, ..., aₙ)  (incl. f?.(...)):
-  Γ ⊢ f : Fragment<T> | undefined
-  (a₁, ..., aₙ) match FragmentArgs<T> positionally         → D026
+  Γ ⊢ f : Fragment<F> | undefined
+  (a₁, ..., aₙ) match FragmentArgs<F> positionally         → D026
 
 Optional: if options.injector present:
   Γ ⊢ options.injector : Injector | null | undefined
@@ -1211,7 +1219,7 @@ An `undefined` expression clears the outlet. Optional fragments use
 
 D026 is a template-side code only. It is the invocation half of the fragment
 contract; §3.4 is the declaration half (an inline `@fragment`'s parameter list),
-both comparing a positional list to the same `FragmentArgs<T>`.
+both comparing a positional list to the same `FragmentArgs<F>`.
 
 **Injector resolution.** Fragment views retain declaration-site DI ancestry,
 including native-node providers, wherever rendered. A non-null `options.injector`
@@ -1241,11 +1249,10 @@ LET
 ## 12. Auxiliary Definitions
 
 ```
-FragmentArgs<T> =
-  T = void                         → []
-  T = [p₁: T₁, ..., pₙ: Tₙ]       → [p₁: T₁, ..., pₙ: Tₙ]
+FragmentArgs<F> = Parameters<F>
 
-There is no other case: FRAGMENT-PARAMS (§5.1) admits only these two forms.
+F is a fragment signature (p₁: T₁, ..., pₙ: Tₙ) => void (FRAGMENT-SIGNATURE,
+§5.1), so FragmentArgs<F> is [p₁: T₁, ..., pₙ: Tₙ], and [] for () => void.
 
 
 BindingKind<V> =
@@ -1265,8 +1272,8 @@ BindingKind<V> =
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument not `void` or an inline labeled tuple | Error |
-| D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<void>` | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
+| D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
 | D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string), or setup does not return `TemplateMarkup` or `{ template }` | Error |
@@ -1287,7 +1294,7 @@ BindingKind<V> =
 | D023 | Binding: Scope | `class:` or `style:` on component element | Error |
 | D024 | Directives | Directive host incompatible with the element or the component's root type, including a DOM-element directive on a component with the default (RootNode) root | Error |
 | D025 | Directives | Same directive applied twice to same resolved host element | Error |
-| D026 | Fragments | Fragment argument/parameter list does not match `FragmentArgs<T>` — at a `@render` invocation (§10.3) or an inline `@fragment` declaration (§3.4) | Error |
+| D026 | Fragments | Fragment argument/parameter list does not match `FragmentArgs<F>` — at a `@render` invocation (§10.3) or an inline `@fragment` declaration (§3.4) | Error |
 | D027 | Fragments | Fragment delivered to a component element has no matching parent binding | Error |
 | D028 | Fragments | Duplicate inline fragment name under same parent | Error |
 | D029 | Fragments | Inline `@fragment` declaration inside directive `use:` binding | Error |
@@ -1347,13 +1354,17 @@ export const Sorted = component({
   setup: () => @{},
 }); // ✅
 
-// D004 — fragment parameters not `void` or an inline labeled tuple
-bindings: { row: fragment<Item>() }                 // ❌ D004: write [item: Item]
-bindings: { rows: fragment<Item[]>() }              // ❌ D004: write [rows: Item[]]
-bindings: { row: fragment<[Item]>() }               // ❌ D004: unlabeled
-bindings: { row: fragment<[item: Item, i?: number]>() } // ❌ D004: optional element
-bindings: { row: fragment<RowArgs>() }              // ❌ D004: alias, not inline
-bindings: { row: fragment<[item: Item, index: number]>() } // ✅
+// D004 — fragment type argument not an inline `(p: T, ...) => void` signature
+bindings: { row: fragment() }                                  // ❌ D004: signature required
+bindings: { row: fragment<void>() }                            // ❌ D004: write () => void
+bindings: { row: fragment<[item: Item]>() }                    // ❌ D004: write (item: Item) => void
+bindings: { row: fragment<(Item) => void>() }                  // ❌ D004: unnamed parameter
+bindings: { row: fragment<(item: Item) => TemplateMarkup>() }  // ❌ D004: return type must be void
+bindings: { row: fragment<(item: Item, i?: number) => void>() } // ❌ D004: optional parameter
+bindings: { row: fragment<(...items: Item[]) => void>() }      // ❌ D004: rest parameter
+bindings: { row: fragment<RowSignature>() }                    // ❌ D004: alias, not inline
+bindings: { row: fragment<(item: Item, index: number) => void>() } // ✅
+bindings: { children: fragment<() => void>() }                 // ✅
 
 // D004 — rootNode / host not a direct call
 const root = element<HTMLButtonElement>();          // ❌ D004
@@ -1495,8 +1506,8 @@ const Button = component({
 <Button use:tooltip(message={'External'}) /> // ❌ D025: collides on Button's root
 
 // D026 — fragment arg mismatch at the invocation (§10.3).
-// A receiver declared with fragment.required<[label: string, index: number]>()
-// receives row : Signal<Fragment<[label: string, index: number]>>. Read it, then invoke the source:
+// A receiver declared with fragment.required<(label: string, index: number) => void>()
+// receives row : Signal<Fragment<(label: string, index: number) => void>>. Read it, then invoke the source:
 @render(row()(item))        // ❌ D026: 1 argument, expected 2
 @render(row()(label, 0))    // ✅
 
@@ -1504,7 +1515,7 @@ const Button = component({
 // parameter list must match the parent binding it is delivered to
 <List>
   @fragment row(i: Item) { <span>{i.name}</span> }  // ❌ D026 if List declares
-</List>                                             //    row: fragment.required<[item: Item, index: number]>()
+</List>                                             //    row: fragment.required<(item: Item, index: number) => void>()
 
 // D027 — no matching parent fragment binding
 <Card title={'X'}>@fragment footer() { <p>X</p> }</Card> // ❌ D027

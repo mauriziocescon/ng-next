@@ -416,7 +416,7 @@ import { component, fragment } from '@angular/core';
 export const Menu = component({
   bindings: {
     // Delivered from nested content, inline @fragment, or children={source}. Reserved name.
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ children }) => {
     /** ... **/
@@ -434,7 +434,7 @@ export const Menu = component({
 
 export const MenuItem = component({
   bindings: {
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ children }) => @{
     @render(children()())
@@ -478,7 +478,7 @@ import { component, input, fragment } from '@angular/core';
 export const Menu = component({
   bindings: {
     items: input.required<{ id: string, desc: string }[]>(),
-    menuItem: fragment.required<[item: { id: string, desc: string }]>(),
+    menuItem: fragment.required<(item: { id: string, desc: string }) => void>(),
   },
   setup: ({ items, menuItem }) => @{
     <h1> Total items: {items().length} </h1>
@@ -553,7 +553,7 @@ export const Alert = component({
   bindings: {
     kind: input<'info' | 'warn' | 'error'>('info'),
     dismiss: output<void>(),
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ kind, dismiss, children }) => @{
     <div class={'alert alert-' + kind()}>
@@ -610,7 +610,7 @@ export const Button = component({
     style: input<string>(''),
     disabled: input<boolean>(false),
     click: output<void>(),
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ type, class: className, style, disabled, click, children }) => {
     const innerStyle = computed(() => `${style()}; color: red;`);
@@ -809,7 +809,7 @@ export const DataTable = component({
     rows: input.required<Row[]>(),
     selected: model<Row | null>(),
     sort: output<SortEvent>(),
-    rowTemplate: fragment<[row: Row]>(),
+    rowTemplate: fragment<(row: Row) => void>(),
   },
   setup: ({ rows, selected, sort, rowTemplate }) => {
     const sorted = linkedSignal(() => defaultSort(rows()));

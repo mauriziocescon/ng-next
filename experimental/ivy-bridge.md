@@ -164,8 +164,8 @@ Setup receives stable binding identities:
 | Input             | `InputSignal<T>`                   | Framework writes the input node                                             |
 | Model             | `ModelSignal<T>`                   | Framework writes the input side; requested two-way wiring handles writeback |
 | Output            | `OutputEmitterRef<T>`              | Consumer subscribes to the selected emitter                                 |
-| Required fragment | `Signal<Fragment<T>>`              | Framework replaces the current source value                                 |
-| Optional fragment | `Signal<Fragment<T> \| undefined>` | Same; omission starts as `undefined`                                        |
+| Required fragment | `Signal<Fragment<F>>`              | Framework replaces the current source value                                 |
+| Optional fragment | `Signal<Fragment<F> \| undefined>` | Same; omission starts as `undefined`                                        |
 
 Every optional fragment binding still needs its own read-only signal. A source
 change must not replace that signal or rerun setup. Missing required delivery
@@ -602,20 +602,20 @@ provider lifetime under view destruction unresolved. `host.register` itself acce
 
 The proposal distinguishes three things:
 
-- `fragment<T>()` / `fragment.required<T>()`: non-callable binding declaration
+- `fragment<F>()` / `fragment.required<F>()`: non-callable binding declaration
   metadata. Requiredness belongs to the receiving binding.
-- `Fragment<T>`: a branded callable lexical source. Calling it returns opaque
+- `Fragment<F>`: a branded callable lexical source. Calling it returns opaque
   `TemplateMarkup`; a plausible representation describes rendering without
   immediately mounting DOM or executing child setup.
 - The received read-only signal: reading it obtains the current source, so local
   calls use `row(item)` while received calls use `row()(item)` or `row()?.(item)`.
 
 Component delivery can be by source-valued prop, inline named `@fragment`, or
-implicit `children`. `children` must be `FragmentBinding<void>`. Directive bindings
+implicit `children`. `children` must be `FragmentBinding<() => void>`. Directive bindings
 can receive sources by value, but cannot declare inline fragments inside `use:`.
-The argument convention is positional: `void` means zero arguments, and a labeled
-tuple (`[item: Item, index: number]`) means that tuple's arguments. There is no
-other form; an array payload is an ordinary element (`[rows: Row[]]`).
+The declaration is the fragment's signature, `(item: Item, index: number) => void`
+(`() => void` for none); arguments match its parameters positionally, and an array
+payload is an ordinary parameter (`(rows: Row[]) => void`).
 
 A runtime source needs reusable template identity, the particular lexical
 instance/capture environment, and declaration-view/container links (or equivalent

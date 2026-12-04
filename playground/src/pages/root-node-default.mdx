@@ -35,7 +35,7 @@ export const Consumer = component({
 export const Alert = component({
   bindings: {
     kind: input<'info' | 'warn' | 'error'>('info'),
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ kind, children }) => @{
     <div class={'alert alert-' + kind()}>@render(children()?.())</div>

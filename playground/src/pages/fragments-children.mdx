@@ -31,7 +31,7 @@ export const Consumer = component({
 // -- Menu: receives and renders children --
 export const Menu = component({
   bindings: {
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ children }) => @{
     @if (children(); as content) {
@@ -44,7 +44,7 @@ export const Menu = component({
 
 export const MenuItem = component({
   bindings: {
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ children }) => @{
     <li>@render(children()())</li>

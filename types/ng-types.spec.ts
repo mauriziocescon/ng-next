@@ -27,6 +27,7 @@ import {
   type DiToken,
   type DiMultiToken,
   type Fragment,
+  type FragmentSignatureError,
   type OptionalFragmentBinding,
   type Ref,
   type RequiredFragmentBinding,
@@ -104,25 +105,25 @@ const _tmplNotPlain: TemplateMarkup = {};
 // ────────────────────────────────────────────────────────────────
 
 type ReqIsOpt =
-  RequiredFragmentBinding<void> extends OptionalFragmentBinding<void>
+  RequiredFragmentBinding<() => void> extends OptionalFragmentBinding<() => void>
     ? 'LEAK'
     : 'OK';
 const _reqIsOpt: ReqIsOpt = 'OK';
 
 type OptIsReq =
-  OptionalFragmentBinding<void> extends RequiredFragmentBinding<void>
+  OptionalFragmentBinding<() => void> extends RequiredFragmentBinding<() => void>
     ? 'LEAK'
     : 'OK';
 const _optIsReq: OptIsReq = 'OK';
 
-declare const voidFragmentSource: Fragment<void>;
-declare const rowFragmentSource: Fragment<[item: Item]>;
-declare const optionalFragmentDeclaration: OptionalFragmentBinding<void>;
-declare const requiredFragmentDeclaration: RequiredFragmentBinding<void>;
+declare const voidFragmentSource: Fragment<() => void>;
+declare const rowFragmentSource: Fragment<(item: Item) => void>;
+declare const optionalFragmentDeclaration: OptionalFragmentBinding<() => void>;
+declare const requiredFragmentDeclaration: RequiredFragmentBinding<() => void>;
 
 // Sources, declaration descriptors, and receiver signals have different roles.
 // @ts-expect-error an ordinary function lacks the source brand
-const _unbrandedFragment: Fragment<void> = () => tmpl;
+const _unbrandedFragment: Fragment<() => void> = () => tmpl;
 // @ts-expect-error a declaration descriptor is not a callable source
 optionalFragmentDeclaration();
 // @ts-expect-error required declarations are not callable sources either
@@ -132,9 +133,9 @@ const _sourceAsBinding: ComponentBindingValue = voidFragmentSource;
 // @ts-expect-error ordinary signals cannot replace binding declarations
 const _signalAsBinding: ComponentBindingValue = signal(voidFragmentSource);
 
-declare const acceptsStringsOrNumbers: Fragment<[value: string | number]>;
+declare const acceptsStringsOrNumbers: Fragment<(value: string | number) => void>;
 // Callable source compatibility is contravariant in its arguments.
-const _acceptsStringSource: Fragment<[value: string]> = acceptsStringsOrNumbers;
+const _acceptsStringSource: Fragment<(value: string) => void> = acceptsStringsOrNumbers;
 
 // ────────────────────────────────────────────────────────────────
 // 3. INTRINSIC ELEMENT HOST CONTRACT
@@ -283,7 +284,7 @@ type UserDetailBindings = {
   user: InputSignal<User>;
   email: ModelSignal<string>;
   makeAdmin: OutputEmitterRef<void>;
-  children: OptionalFragmentBinding<void>;
+  children: OptionalFragmentBinding<() => void>;
 };
 
 const UserDetail = component({
@@ -291,14 +292,14 @@ const UserDetail = component({
     user: input.required<User>(),
     email: model.required<string>(),
     makeAdmin: output<void>(),
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ user, email, makeAdmin, children }) => {
     const _u: User = user();
     const _e: string = email();
-    const _children: Signal<Fragment<void> | undefined> = children;
+    const _children: Signal<Fragment<() => void> | undefined> = children;
     type _OptionalFragmentSignal = Assert<
-      IsEqual<typeof children, Signal<Fragment<void> | undefined>>
+      IsEqual<typeof children, Signal<Fragment<() => void> | undefined>>
     >;
     const _rendered: TemplateMarkup | undefined = children()?.();
     email.set('new');
@@ -318,38 +319,38 @@ type _UserDetailBindingsInferred = Assert<
 
 const RequiredChildren = component({
   bindings: {
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ children }) => {
-    const _c: Signal<Fragment<void>> = children;
+    const _c: Signal<Fragment<() => void>> = children;
     type _RequiredFragmentSignal = Assert<
-      IsEqual<typeof children, Signal<Fragment<void>>>
+      IsEqual<typeof children, Signal<Fragment<() => void>>>
     >;
     const _rendered: TemplateMarkup = children()();
     // Read-only required source signals safely fit optional source signals.
-    const _optional: Signal<Fragment<void> | undefined> = children;
+    const _optional: Signal<Fragment<() => void> | undefined> = children;
     return tmpl;
   },
 });
 
 const FragmentSignalContracts = component({
   bindings: {
-    optional: fragment<void>(),
-    required: fragment.required<void>(),
+    optional: fragment<() => void>(),
+    required: fragment.required<() => void>(),
   },
   setup: ({ optional, required }) => {
-    const optionalSource: Fragment<void> | undefined = optional();
-    const requiredSource: Fragment<void> = required();
+    const optionalSource: Fragment<() => void> | undefined = optional();
+    const requiredSource: Fragment<() => void> = required();
     const optionalMarkup: TemplateMarkup | undefined = optional()?.();
     const requiredMarkup: TemplateMarkup = required()();
     // @ts-expect-error optional source may be absent
-    const _optionalAsRequiredSource: Fragment<void> = optional();
+    const _optionalAsRequiredSource: Fragment<() => void> = optional();
     // @ts-expect-error optional rendering may produce undefined
     const _optionalAsRequiredMarkup: TemplateMarkup = optional()?.();
     // @ts-expect-error optional receiver signals cannot satisfy required ones
-    const _optionalAsRequiredSignal: Signal<Fragment<void>> = optional;
+    const _optionalAsRequiredSignal: Signal<Fragment<() => void>> = optional;
     // @ts-expect-error forwarding requires reading the source signal
-    const _signalAsSource: Fragment<void> = required;
+    const _signalAsSource: Fragment<() => void> = required;
     // @ts-expect-error fragment arguments belong to the inner source call
     required('payload');
     // @ts-expect-error setup receives a read-only signal
@@ -390,7 +391,7 @@ const _NegRefReserved = component({
 
 const RenderItem = component({
   bindings: {
-    itemTpl: fragment.required<[item: Item]>(),
+    itemTpl: fragment.required<(item: Item) => void>(),
   },
   setup: ({ itemTpl }) => {
     const _ok = itemTpl()({ id: '1', desc: 'A' });
@@ -402,7 +403,7 @@ const RenderItem = component({
 
 const RenderVoidFragment = component({
   bindings: {
-    emptyTpl: fragment<void>(),
+    emptyTpl: fragment<() => void>(),
   },
   setup: ({ emptyTpl }) => {
     const _args: Assert<
@@ -415,10 +416,10 @@ const RenderVoidFragment = component({
   },
 });
 
-const RenderTupleFragment = component({
+const RenderParamsFragment = component({
   bindings: {
-    itemTpl: fragment.required<[item: Item]>(),
-    indexedItemTpl: fragment.required<[item: Item, index: number]>(),
+    itemTpl: fragment.required<(item: Item) => void>(),
+    indexedItemTpl: fragment.required<(item: Item, index: number) => void>(),
   },
   setup: ({ itemTpl, indexedItemTpl }) => {
     const item: Item = { id: '1', desc: 'A' };
@@ -431,21 +432,21 @@ const RenderTupleFragment = component({
 
     itemTpl()(item);
     indexedItemTpl()(item, 0);
-    // @ts-expect-error tuple fragment requires the declared argument
+    // @ts-expect-error fragment requires the declared argument
     itemTpl()();
-    // @ts-expect-error tuple fragment does not accept extra arguments
+    // @ts-expect-error fragment does not accept extra arguments
     itemTpl()(item, 0);
-    // @ts-expect-error tuple fragment enforces argument order
+    // @ts-expect-error fragment enforces argument order
     indexedItemTpl()(0, item);
     return tmpl;
   },
 });
 
-// An array payload is an ordinary tuple element: [rows: Item[]].
+// An array payload is an ordinary parameter: (rows: Item[]) => void.
 const RenderArrayPayloadFragment = component({
   bindings: {
-    rowsTpl: fragment.required<[rows: Item[]]>(),
-    readonlyRowsTpl: fragment.required<[rows: readonly Item[]]>(),
+    rowsTpl: fragment.required<(rows: Item[]) => void>(),
+    readonlyRowsTpl: fragment.required<(rows: readonly Item[]) => void>(),
   },
   setup: ({ rowsTpl, readonlyRowsTpl }) => {
     const item: Item = { id: '1', desc: 'A' };
@@ -472,17 +473,33 @@ const RenderArrayPayloadFragment = component({
   },
 });
 
-// Removed forms: each has exactly one replacement.
-// @ts-expect-error no single-value shorthand — write [item: Item]
-fragment<Item>();
-// @ts-expect-error no open-array shorthand — write [rows: Item[]]
-fragment.required<Item[]>();
-// @ts-expect-error no readonly tuple — write [item: Item]
-fragment<readonly [Item]>();
-// @ts-expect-error no empty tuple — write void
-fragment.required<[]>();
-// @ts-expect-error Fragment<T> follows the same rule
-declare const _shorthandSource: Fragment<Item>;
+// A fragment is declared only by an explicit signature returning void.
+// A malformed signature yields a FragmentSignatureError instead of a binding,
+// so the bindings record (here: ComponentBindingValue) rejects it.
+// @ts-expect-error the signature is required — write fragment<() => void>()
+const _noSignature: ComponentBindingValue = fragment();
+// @ts-expect-error required fragments need it too
+const _noRequiredSignature: ComponentBindingValue = fragment.required();
+// @ts-expect-error parameters must be named (TS7051 under strict)
+const _unnamed: ComponentBindingValue = fragment<(Item) => void>();
+// @ts-expect-error the return type is void — a source yields TemplateMarkup
+const _returnsMarkup: ComponentBindingValue = fragment<(item: Item) => TemplateMarkup>();
+// @ts-expect-error no optional parameters
+const _optionalParam: ComponentBindingValue = fragment<(item: Item, index?: number) => void>();
+// @ts-expect-error no rest parameters
+const _restParam: ComponentBindingValue = fragment.required<(...items: Item[]) => void>();
+// @ts-expect-error no void shorthand — write () => void
+const _voidShorthand: ComponentBindingValue = fragment<void>();
+// @ts-expect-error no tuple form — write (item: Item) => void
+const _tupleForm: ComponentBindingValue = fragment<[item: Item]>();
+// The message names the rule:
+type _ReturnTypeMessage = Assert<IsEqual<
+  ReturnType<typeof fragment<(item: Item) => TemplateMarkup>>,
+  FragmentSignatureError<'fragment signature must return void'>
+>>;
+const _validSignature: ComponentBindingValue = fragment<(item: Item, index: number) => void>();
+// @ts-expect-error Fragment<F> takes a signature, not a payload type
+declare const _payloadSource: Fragment<Item>;
 
 const InputDefaults = component({
   bindings: {
@@ -509,14 +526,14 @@ const DataTable = component({
     rows: input.required<Row[]>(),
     selected: model<Row | null>(),
     sort: output<{ key: string }>(),
-    rowTemplate: fragment<[row: Row]>(),
+    rowTemplate: fragment<(row: Row) => void>(),
   },
   setup: ({ rows, selected, sort, rowTemplate }) => {
     const _rows: Row[] = rows();
     const _sel: Row | null | undefined = selected();
     sort.emit({ key: 'id' });
 
-    const _frag: Signal<Fragment<[row: Row]> | undefined> = rowTemplate;
+    const _frag: Signal<Fragment<(row: Row) => void> | undefined> = rowTemplate;
     const _args: Assert<
       IsEqual<Parameters<NonNullable<ReturnType<typeof rowTemplate>>>, [row: Row]>
     > = true;
@@ -572,7 +589,7 @@ const AllBindingKinds = component({
     a: input.required<string>(),
     b: model<string>(),
     c: output<void>(),
-    d: fragment<void>(),
+    d: fragment<() => void>(),
   },
   setup: (b) => tmpl,
   providers: (inputs) => {
@@ -753,12 +770,12 @@ const _toggleOnlyRefType: Ref<{ toggle: () => void } | undefined> =
 const directiveWithFragment = directive({
   host: ref<HTMLElement>(),
   bindings: {
-    content: fragment.required<void>(),
+    content: fragment.required<() => void>(),
   },
   setup: ({ content }, { host }) => {
-    const _content: Signal<Fragment<void>> = content;
+    const _content: Signal<Fragment<() => void>> = content;
     type _DirectiveRequiredFragmentSignal = Assert<
-      IsEqual<typeof content, Signal<Fragment<void>>>
+      IsEqual<typeof content, Signal<Fragment<() => void>>>
     >;
     const _rendered: TemplateMarkup = content()();
     const _host: Ref<HTMLElement | undefined> = host;
@@ -768,13 +785,13 @@ const directiveWithFragment = directive({
 const directiveWithOptionalFragment = directive({
   host: ref<HTMLElement>(),
   bindings: {
-    content: fragment<[item: Item]>(),
+    content: fragment<(item: Item) => void>(),
   },
   setup: ({ content }) => {
     type _DirectiveOptionalFragmentSignal = Assert<
-      IsEqual<typeof content, Signal<Fragment<[item: Item]> | undefined>>
+      IsEqual<typeof content, Signal<Fragment<(item: Item) => void> | undefined>>
     >;
-    const _source: Fragment<[item: Item]> | undefined = content();
+    const _source: Fragment<(item: Item) => void> | undefined = content();
     const _rendered: TemplateMarkup | undefined = content()?.({
       id: '1', desc: 'A',
     });
@@ -813,8 +830,8 @@ const directiveWithProviders = directive({
     initialValue: input<number>(),
     selected: model<boolean>(false),
     dismissed: output<void>(),
-    content: fragment.required<void>(),
-    optionalContent: fragment<void>(),
+    content: fragment.required<() => void>(),
+    optionalContent: fragment<() => void>(),
   },
   providers: (inputs) => {
     type _ProviderKeys = Assert<
@@ -844,7 +861,7 @@ const directiveWithProviders = directive({
     const _host: Ref<HTMLButtonElement | undefined> = host;
     const _model: ModelSignal<boolean> = selected;
     const _output: OutputEmitterRef<void> = dismissed;
-    const _fragment: Signal<Fragment<void>> = content;
+    const _fragment: Signal<Fragment<() => void>> = content;
     const _store: CounterStore = inject(CounterStore);
     return { label };
   },
@@ -962,7 +979,7 @@ const ButtonWithBindings = component({
     style: input<string>(''),
     disabled: input<boolean>(false),
     click: output<void>(),
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ type, class: className, style, disabled, click, children }) => {
     const _t: 'button' | 'submit' | 'reset' = type();
@@ -994,7 +1011,7 @@ type _ButtonWithBindingsInferred = Assert<
       style: InputSignal<string>;
       disabled: InputSignal<boolean>;
       click: OutputEmitterRef<void>;
-      children: RequiredFragmentBinding<void>;
+      children: RequiredFragmentBinding<() => void>;
     }
   >
 >;
@@ -1261,7 +1278,7 @@ const _NegDerivationOutput = derivation({
 const _NegDerivationFragment = derivation({
   // @ts-expect-error derivations cannot declare fragment bindings
   bindings: {
-    content: fragment<void>(),
+    content: fragment<() => void>(),
   },
   setup: () => computed(() => 1),
 });
@@ -1653,9 +1670,9 @@ type _ReservedChildrenMsg = Assert<
 >;
 
 type _ReservedOk = __ValidateComponentBindings<{
-  children: OptionalFragmentBinding<void>;
+  children: OptionalFragmentBinding<() => void>;
 }>;
-type _ReservedOkCheck = Assert<IsEqual<_ReservedOk['children'], OptionalFragmentBinding<void>>>;
+type _ReservedOkCheck = Assert<IsEqual<_ReservedOk['children'], OptionalFragmentBinding<() => void>>>;
 
 type _ReservedRefDiag = __ValidateComponentBindings<{
   ref: InputSignal<string>;
