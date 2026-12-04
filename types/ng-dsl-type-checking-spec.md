@@ -699,10 +699,11 @@ its TypeScript signature.
 
 A generic declaration is read at its type parameters' constraints
 wherever no instantiation is available: refs and inject() of
-`typeof C` (an explicit `typeof C<User>` instantiates it), root and host
-types (§6, §7), and providers — tokens are module-level consts, so
-what providers registers cannot vary with T. Use sites instantiate it
-by inference (§12 GENERIC-INSTANTIATION).
+`typeof C` (an explicit `typeof C<User>` instantiates it), root types
+(§6), and providers — tokens are module-level consts, so what providers
+registers cannot vary with T. Host types never mention T
+(BINDING-PRIMITIVE-PLACEMENT). Use sites instantiate it by inference
+(§12 GENERIC-INSTANTIATION).
 
 Precedence: D008 is reported before any rule that inspects the config's
 contents. A setup that is not inline reports D008, and its @{ } literal
@@ -777,7 +778,11 @@ derivation(...).
                                                     no wrapper calls)
 
 element<T>() may appear only as the direct value of `rootNode`.
-A directive's `host` must be a direct ref<H>() call.
+A directive's `host` must be a direct ref<H>() call. In a generic
+declaration (STATIC-DECLARATION), H must not mention the factory's type
+parameters: host compatibility (§7) is checked before use-site inference,
+so a host type that depends on T could be inferred narrower than the
+element the directive is attached to.
 
 Calling a binding primitive or element() anywhere else — in setup,
 providers, or module scope — or breaking any premise above → D004.
@@ -947,7 +952,8 @@ CHECK-DIRECTIVE-USE(Γ, H_host, R_host, dir)
 D = resolve(dir.directiveName, Γ)                  → D002 if unresolved
 D : DirectiveInstance<H_D, B_D, E_D>               → D003 otherwise
   (a generic D is first instantiated: B_D, E_D by
-   GENERIC-INSTANTIATION(D, dir), §12; H_D at its constraint)
+   GENERIC-INSTANTIATION(D, dir), §12; H_D never mentions
+   the type parameters, §5.1 BINDING-PRIMITIVE-PLACEMENT)
 
 HOST-COMPAT:  H_host ⊑ H_D                         → D024
 UNIQUE:       D at most once per element in R_host  → D025
@@ -1342,7 +1348,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call, or its type mentions a generic declaration's type parameter; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
@@ -1439,6 +1445,10 @@ bindings: { children: fragment<() => void>() }                 // ✅
 // D004 — rootNode / host not a direct call
 const root = element<HTMLButtonElement>();          // ❌ D004
 export const d = directive({ host: myHost, setup: () => {} })  // ❌ D004: host must be a direct ref<H>() call
+export const g = generic(<T extends HTMLElement>() =>
+  directive({ host: ref<T>(), bindings: { peer: input.required<T>(), picked: output<T>() }, setup: () => {} }),
+); // ❌ D004: host type mentions T — <div use:g(peer={inputEl})> infers T = HTMLInputElement
+   //    from the binding, HOST-COMPAT passes at the constraint, and picked can emit the div as T
 
 // D005 — children is not a fragment
 bindings: { children: input<string>() } // ❌ D005

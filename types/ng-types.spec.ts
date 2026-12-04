@@ -1809,6 +1809,8 @@ genericSelectCtor({ items: [1, 2] });
 // Generic directive and derivation
 export const genericSortable = generic(<T extends Identified>() =>
   directive({
+    // host never mentions T: ref<T>() is rejected by the compiler, since
+    // host compatibility is checked before use-site inference
     host: ref<HTMLElement>(),
     bindings: {
       items: input.required<T[]>(),

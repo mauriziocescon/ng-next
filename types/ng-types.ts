@@ -741,7 +741,9 @@ export function provide(_token: any, _factory?: any): any {
 // component; directive(...) and derivation(...) work the same way. The
 // inner call is an ordinary declaration: every rule of §7–§9 applies to
 // it unchanged, and T is in scope everywhere inside it (bindings, setup,
-// expose, providers' inputs).
+// expose, providers' inputs) except a directive's host: ref<H>() must
+// not mention T (a compiler check), because host compatibility is
+// checked before use-site inference.
 //
 // The wrapper is type-only: the compiler unwraps it, so the emitted
 // definition is the inner declaration with T erased, exactly as for a
