@@ -948,7 +948,7 @@ CHECK-DIRECTIVE-USE(Γ, H_host, R_host, dir)
 D = resolve(dir.directiveName, Γ)                  → D002 if unresolved
 D : DirectiveInstance<H_D, B_D, E_D>               → D003 otherwise
   (a generic D is first instantiated: B_D, E_D by
-   GENERIC-INSTANTIATION(D, dir), §12, with host: H_host — so
+   GENERIC-INSTANTIATION(D, dir), §12, with H_host as host — so
    HOST-COMPAT holds against the instantiated H_D)
 
 HOST-COMPAT:  H_host ⊑ H_D                         → D024
@@ -1309,7 +1309,12 @@ parameter object and the return type:
     bindings: { [k in keyof B]?: UseSite<B[k]> },
   ): DeclarationOf<typeof D<T₁, ...>>
 
-  where B = the bindings of DeclarationOf<typeof D<T₁, ...>>
+  directive ctor<T₁ extends C₁ = D₁, ...>(
+    host: H,
+    bindings: { [k in keyof B]?: UseSite<B[k]> },
+  ): DeclarationOf<typeof D<T₁, ...>>
+
+  where B, H = the bindings and host type of DeclarationOf<typeof D<T₁, ...>>
 
   UseSite<input<V>>        = V                  (once: alike)
   UseSite<model<V>>        = WritableSignal<V>  (model:) or V (one-way)
@@ -1318,12 +1323,13 @@ parameter object and the return type:
                                                  parameter list; name={x}:
                                                  Fragment<F>)
 
-For a directive the object also has host: H_D, passed H_host (§7).
+The host is a separate argument, passed H_host (§7), so it cannot
+collide with a binding named `host`.
 
 The checker checks one call per use site, with every binding the node provides —
 static attributes, inputs, models, outputs, inline and implicit
-fragments, and a directive's host — as a single object argument. T is inferred by TypeScript
-call inference over all of them together; a parameter no binding
+fragments — as a single object argument. T is inferred by TypeScript
+call inference over all arguments together; a parameter no binding
 mentions takes its default, then its constraint. The instantiated
 declaration replaces D in the judgment that requested it (§5, §7, §9).
 

@@ -1826,11 +1826,12 @@ type _UserSortableExpose = Assert<
 >;
 
 // A host type may mention T: the use site instantiates it together
-// with the bindings, the host element passed as host
+// with the bindings. The host element is a separate argument, so a
+// binding named host cannot collide with it
 export const genericPicker = generic(<T extends HTMLElement>() =>
   directive({
     host: ref<T>(),
-    bindings: { picked: output<T>() },
+    bindings: { picked: output<T>(), host: input<string>('') },
     setup: ({ picked }, { host }) => ({
       pick: () => {
         const el = host();
@@ -1841,7 +1842,8 @@ export const genericPicker = generic(<T extends HTMLElement>() =>
 );
 
 declare function genericPickerCtor<T extends HTMLElement>(
-  bindings: { host: T } & UseSiteDirectiveBindings<typeof genericPicker<T>>,
+  host: T,
+  bindings: UseSiteDirectiveBindings<typeof genericPicker<T>>,
 ): T;
 
 type UseSiteDirectiveBindings<D> =
@@ -1854,16 +1856,16 @@ declare const divEl: HTMLDivElement;
 declare const rootNode: RootNode;
 
 // <input use:genericPicker(on:picked={(el) => el.value}) />
-const _pickedInput = genericPickerCtor({ host: inputEl, picked: (el) => el.value });
+const _pickedInput = genericPickerCtor(inputEl, { picked: (el) => el.value, host: 'label' });
 type _PickedInputIsInput = Assert<IsEqual<typeof _pickedInput, HTMLInputElement>>;
 
 // <div use:genericPicker(on:picked={(el) => el.value}) />
 // @ts-expect-error the host fixes T = HTMLDivElement, which has no value
-genericPickerCtor({ host: divEl, picked: (el) => el.value });
+genericPickerCtor(divEl, { picked: (el) => el.value });
 
 // <Comp use:genericPicker() /> on a default (RootNode) root
 // @ts-expect-error RootNode does not satisfy HTMLElement
-genericPickerCtor({ host: rootNode });
+genericPickerCtor(rootNode, {});
 
 export const genericLabel = generic(<T,>() =>
   derivation({
