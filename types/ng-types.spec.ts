@@ -3,6 +3,7 @@ import {
   type ModelSignal,
   type OutputEmitterRef,
   type Signal,
+  type WritableSignal,
   HostAttributeToken,
   InjectionToken,
   computed,
@@ -22,6 +23,8 @@ import {
   type DerivationInstance,
   type DirectiveHostType,
   type DirectiveInstance,
+  type DeclarationOf,
+  type FragmentBinding,
   type IntrinsicElementDescriptor,
   type IntrinsicElementHost,
   type DiToken,
@@ -40,6 +43,7 @@ import {
   directive,
   element,
   fragment,
+  generic,
   inject,
   injectionToken,
   isRootNode,
@@ -121,7 +125,6 @@ declare const rowFragmentSource: Fragment<(item: Item) => void>;
 declare const optionalFragmentDeclaration: OptionalFragmentBinding<() => void>;
 declare const requiredFragmentDeclaration: RequiredFragmentBinding<() => void>;
 
-// Sources, declaration descriptors, and receiver signals have different roles.
 // @ts-expect-error an ordinary function lacks the source brand
 const _unbrandedFragment: Fragment<() => void> = () => tmpl;
 // @ts-expect-error a declaration descriptor is not a callable source
@@ -1653,7 +1656,186 @@ const _NegMissingExpose = component({
 });
 
 // ────────────────────────────────────────────────────────────────
-// 18. DIAGNOSTIC CONTRACTS — reserved names
+// 18. GENERIC DECLARATIONS — generic(<T>() => declaration)
+//
+// The inner call is an ordinary declaration with T in scope. The
+// declaration keeps the factory's type: typeof Select<User> instantiates
+// it, typeof Select reads at the constraint. Use-site inference is a
+// template check; UseSiteBindings and the ctor declarations below
+// simulate the type constructor the template type checker generates
+// for <Select ... />.
+// ────────────────────────────────────────────────────────────────
+
+interface Identified {
+  id: string;
+}
+
+export const GenericSelect = generic(<T extends Identified>() =>
+  component({
+    bindings: {
+      items: input.required<T[]>(),
+      selected: model<T | undefined>(),
+      label: input.required<(item: T) => string>(),
+      change: output<T>(),
+      option: fragment<(item: T) => void>(),
+    },
+    setup: ({ items, selected, change }) => {
+      const first = computed(() => items()[0]);
+
+      // @ts-expect-error T is only known to be Identified inside setup
+      const _n: number = first();
+
+      return {
+        template: tmpl,
+        expose: {
+          first,
+          pick: (item: T) => {
+            selected.set(item);
+            change.emit(item);
+          },
+        },
+      };
+    },
+  }),
+);
+
+// Type-level instantiation
+const _userSelect = ref<typeof GenericSelect<User>>();
+type _UserSelectExpose = Assert<
+  IsEqual<
+    ReturnType<typeof _userSelect>,
+    { first: Signal<User>; pick: (item: User) => void } | undefined
+  >
+>;
+
+// Uninstantiated: read at the constraint
+const _anySelect = ref<typeof GenericSelect>();
+const _anyId: string | undefined = _anySelect()?.first().id;
+// @ts-expect-error the constraint Identified has no name
+const _anyName = _anySelect()?.first().name;
+
+// @ts-expect-error number does not satisfy the constraint Identified
+type _NumberSelect = typeof GenericSelect<number>;
+
+type _GenericSelectRoot = Assert<
+  IsEqual<ComponentRootOf<typeof GenericSelect>, RootNode>
+>;
+
+// A native-element root survives the wrapper; it never mentions T
+// (root types of a generic declaration are read at the constraint)
+export const GenericButton = generic(<T,>() =>
+  component({
+    rootNode: element<HTMLButtonElement>(),
+    bindings: {
+      value: input.required<T>(),
+      pressed: output<T>(),
+    },
+    setup: ({ value, pressed }) => {
+      const press = () => pressed.emit(value());
+      return tmpl;
+    },
+  }),
+);
+
+type _GenericButtonRoot = Assert<
+  IsEqual<ComponentRootOf<typeof GenericButton>, HTMLButtonElement>
+>;
+
+// @ts-expect-error the factory must return a declaration
+export const _NotADeclaration = generic(<T,>() => 42);
+
+const _injectedSelect = inject(GenericSelect);
+const _injectedId: string = _injectedSelect.first().id;
+
+// Use-site inference: simulated type constructor
+type UseSiteValue<V> =
+  V extends ModelSignal<infer T>
+    ? WritableSignal<T>
+    : V extends InputSignal<infer T>
+      ? T
+      : V extends OutputEmitterRef<infer T>
+        ? (value: T) => void
+        : V extends FragmentBinding<infer F>
+          ? F
+          : never;
+
+type UseSiteBindings<C> =
+  DeclarationOf<C> extends ComponentInstance<infer B, any, any, any>
+    ? { [K in keyof B]?: UseSiteValue<B[K]> }
+    : never;
+
+// <GenericSelect ...> : what the template type checker would generate,
+// with the type parameter list copied from the factory
+declare function genericSelectCtor<T extends Identified>(
+  bindings: UseSiteBindings<typeof GenericSelect<T>>,
+): T;
+
+declare const users: User[];
+declare const currentUser: WritableSignal<User | undefined>;
+
+// <GenericSelect items={users} model:selected={currentUser}
+//   label={(u) => u.name} on:change={(u) => u.name} />
+const _inferred = genericSelectCtor({
+  items: users,
+  selected: currentUser,
+  label: (u) => u.name,
+  change: (u) => u.name,
+});
+type _InferredIsUser = Assert<IsEqual<typeof _inferred, User>>;
+
+// @fragment option(item: User) { ... } contributes to inference as well
+const _fromFragment = genericSelectCtor({ option: (_item: User) => {} });
+type _FromFragmentIsUser = Assert<IsEqual<typeof _fromFragment, User>>;
+
+genericSelectCtor({
+  items: users,
+  // @ts-expect-error label reads a property User does not have
+  label: (u) => u.missing,
+});
+
+// @ts-expect-error items do not satisfy the constraint Identified
+genericSelectCtor({ items: [1, 2] });
+
+// Generic directive and derivation
+export const genericSortable = generic(<T extends Identified>() =>
+  directive({
+    host: ref<HTMLElement>(),
+    bindings: {
+      items: input.required<T[]>(),
+      sorted: output<T[]>(),
+    },
+    setup: ({ items, sorted }) => ({
+      sort: () => sorted.emit([...items()]),
+    }),
+  }),
+);
+
+const _userSortable = ref<typeof genericSortable<User>>();
+type _UserSortableExpose = Assert<
+  IsEqual<ReturnType<typeof _userSortable>, { sort: () => void } | undefined>
+>;
+
+export const genericLabel = generic(<T,>() =>
+  derivation({
+    bindings: {
+      value: input.required<T>(),
+      format: input.required<(value: T) => string>(),
+    },
+    setup: ({ value, format }) => computed(() => format()(value())),
+  }),
+);
+
+type _GenericLabelResult = Assert<
+  IsEqual<
+    DeclarationOf<typeof genericLabel<User>> extends DerivationInstance<any, infer R>
+      ? R
+      : never,
+    string
+  >
+>;
+
+// ────────────────────────────────────────────────────────────────
+// 19. DIAGNOSTIC CONTRACTS — reserved names
 //
 // Keep these checks at the end: they validate the shape of type-level
 // diagnostics, not core API behavior.

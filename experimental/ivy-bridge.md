@@ -311,6 +311,33 @@ The stronger token-derived typing mainly belongs to the TypeScript layer. See
 and full decorator interoperability remain separate design work, as the readme
 states.
 
+### 3.6 Generic declarations
+
+`generic(<T extends C>() => component({ ... }))` (and the same for `directive`
+and `derivation`) has no runtime counterpart. The factory is never called: the
+compiler unwraps it and emits the inner declaration with `T` erased, so
+definitions, factories, slots and expose are exactly those of a non-generic
+declaration. Providers cannot vary with `T` either, since tokens are
+module-level constants.
+
+Checking reuses an existing idea. Angular's template type checker already
+infers the type parameters of generic directive classes from the expressions
+bound at each use site, through a generated constructor declaration of the form
+`ctor<T>(init: Pick<Dir<T>, inputs…>): Dir<T>`. A generic `.ng` declaration
+needs the same shape, with two differences:
+
+- the parameter object covers every binding kind — inputs, models, output
+  handlers, and inline/implicit fragments — and is derived from `bindings`
+  through `typeof Decl<T>`, an instantiation expression, rather than `Pick` on a
+  class;
+- a parameter that inference cannot fix falls back to its default, then its
+  constraint, never to `any`; otherwise uninferred generics silently lose
+  checking.
+
+When a type parameter's bound references a type that is not reachable from the
+generated type-check code, the constructor is generated next to the declaration,
+inside the file's own type-check scope.
+
 ## 4. Logical roots, native roots, and the hostless experiment
 
 ### 4.1 Root contracts
@@ -841,6 +868,7 @@ no-DOM-host contract through legacy element APIs.
 | Fragments                | Embedded views, containers, declaration links               | Callable sources/captures, declaration-site DI, identity and injector reconciliation              |
 | Derivations              | Per-view slots, signal graph                                | Seeded input record, node-less view context, cleanup                                              |
 | Refs                     | Signals, view insertion/removal bookkeeping                 | Explicit site registry, last-site fallback, collection order                                      |
+| Generic declarations     | Use-site inference for generic directive classes            | Unwrapping `generic(...)`; constructors over all binding kinds; constraint (not `any`) fallback   |
 
 Runtime experiments should check the contracts rather than only emitted
 instruction names. Particularly useful cases are two instances with different
