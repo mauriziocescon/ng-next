@@ -1809,8 +1809,6 @@ genericSelectCtor({ items: [1, 2] });
 // Generic directive and derivation
 export const genericSortable = generic(<T extends Identified>() =>
   directive({
-    // host never mentions T: ref<T>() is rejected by the compiler, since
-    // host compatibility is checked before use-site inference
     host: ref<HTMLElement>(),
     bindings: {
       items: input.required<T[]>(),
@@ -1826,6 +1824,46 @@ const _userSortable = ref<typeof genericSortable<User>>();
 type _UserSortableExpose = Assert<
   IsEqual<ReturnType<typeof _userSortable>, { sort: () => void } | undefined>
 >;
+
+// A host type may mention T: the use site instantiates it together
+// with the bindings, the host element passed as host
+export const genericPicker = generic(<T extends HTMLElement>() =>
+  directive({
+    host: ref<T>(),
+    bindings: { picked: output<T>() },
+    setup: ({ picked }, { host }) => ({
+      pick: () => {
+        const el = host();
+        if (el) picked.emit(el);
+      },
+    }),
+  }),
+);
+
+declare function genericPickerCtor<T extends HTMLElement>(
+  bindings: { host: T } & UseSiteDirectiveBindings<typeof genericPicker<T>>,
+): T;
+
+type UseSiteDirectiveBindings<D> =
+  DeclarationOf<D> extends DirectiveInstance<any, infer B, any>
+    ? { [K in keyof B]?: UseSiteValue<B[K]> }
+    : never;
+
+declare const inputEl: HTMLInputElement;
+declare const divEl: HTMLDivElement;
+declare const rootNode: RootNode;
+
+// <input use:genericPicker(on:picked={(el) => el.value}) />
+const _pickedInput = genericPickerCtor({ host: inputEl, picked: (el) => el.value });
+type _PickedInputIsInput = Assert<IsEqual<typeof _pickedInput, HTMLInputElement>>;
+
+// <div use:genericPicker(on:picked={(el) => el.value}) />
+// @ts-expect-error the host fixes T = HTMLDivElement, which has no value
+genericPickerCtor({ host: divEl, picked: (el) => el.value });
+
+// <Comp use:genericPicker() /> on a default (RootNode) root
+// @ts-expect-error RootNode does not satisfy HTMLElement
+genericPickerCtor({ host: rootNode });
 
 export const genericLabel = generic(<T,>() =>
   derivation({

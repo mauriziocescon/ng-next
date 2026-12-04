@@ -327,7 +327,8 @@ bound at each use site, through a generated constructor declaration of the form
 needs the same shape, with two differences:
 
 - the parameter object covers every binding kind — inputs, models, output
-  handlers, and inline/implicit fragments — and is derived from `bindings`
+  handlers, inline/implicit fragments and, for directives, the host element —
+  and is derived from `bindings`
   through `typeof Decl<T>`, an instantiation expression, rather than `Pick` on a
   class;
 - a parameter that inference cannot fix falls back to its default, then its
