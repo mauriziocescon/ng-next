@@ -225,13 +225,25 @@ export type DirectiveInstance<H extends DirectiveHostType, B, E = void> = {
   readonly [EXPOSE]: E;
 };
 
-type ExposeOf<T> = T extends { readonly [EXPOSE]: infer E } ? E : never;
+type ExposeOf<T> =
+  DeclarationOf<T> extends { readonly [EXPOSE]: infer E } ? E : never;
 
-export type ComponentTemplateOf<T extends ComponentInstance<any, any, any, any>> =
-  T extends { readonly [COMPONENT_TEMPLATE]: infer TMarkup } ? TMarkup : never;
+// A component, or a generic component (§13) read through DeclarationOf.
+type AnyComponent =
+  | ComponentInstance<any, any, any, any>
+  | GenericDeclaration<() => ComponentInstance<any, any, any, any>>;
 
-export type ComponentRootOf<C extends ComponentInstance<any, any, any, any>> =
-  C extends { readonly [COMPONENT_ROOT]: infer R } ? R : never;
+type AnyDirective =
+  | DirectiveInstance<any, any, any>
+  | GenericDeclaration<() => DirectiveInstance<any, any, any>>;
+
+export type ComponentTemplateOf<T extends AnyComponent> =
+  DeclarationOf<T> extends { readonly [COMPONENT_TEMPLATE]: infer TMarkup }
+    ? TMarkup
+    : never;
+
+export type ComponentRootOf<C extends AnyComponent> =
+  DeclarationOf<C> extends { readonly [COMPONENT_ROOT]: infer R } ? R : never;
 
 type StoredRoot<R> = [R] extends [never] ? RootNode : R;
 
@@ -315,6 +327,9 @@ export type __ValidateComponentBindings<
 //     (e.g. inside @for) into Signal<expose[]>.
 //   - refMany<H>(): collects multiple native element instances
 //     into Signal<H[]>.
+//   - Generic declarations (§13): ref<typeof Select<User>>() reads
+//     the instantiated expose; ref<typeof Select>() reads it at the
+//     type parameters' constraints.
 // ────────────────────────────────────────────────────────────────
 
 export function ref<H extends DirectiveHostType>(): Ref<H | undefined>;
@@ -322,7 +337,9 @@ export function ref<H extends DirectiveHostType>(): Ref<H | undefined>;
 export function ref<
   T extends
     | ComponentInstance<unknown, unknown, any, any>
-    | DirectiveInstance<DirectiveHostType, unknown, unknown>,
+    | DirectiveInstance<DirectiveHostType, unknown, unknown>
+    | AnyComponent
+    | AnyDirective,
 >(): Ref<ExposeOf<T> extends void ? undefined : ExposeOf<T> | undefined>;
 
 export function ref(): any {
@@ -334,7 +351,9 @@ export function refMany<H extends DirectiveHostType>(): Ref<H[]>;
 export function refMany<
   T extends
     | ComponentInstance<unknown, unknown, any, any>
-    | DirectiveInstance<DirectiveHostType, unknown, unknown>,
+    | DirectiveInstance<DirectiveHostType, unknown, unknown>
+    | AnyComponent
+    | AnyDirective,
 >(): Ref<ExposeOf<T> extends void ? [] : ExposeOf<T>[]>;
 
 export function refMany(): any {
@@ -364,11 +383,11 @@ export function refMany(): any {
 // The declaration is never visible to setup, but the declared root type R
 // is inferred and carried in ComponentInstance so consumers can read it via ComponentRootOf.
 //
-// Static analyzability (spec §5.1 STATIC-DECLARATION, D004/D007/D008) is a
-// compiler rule, not a type: these overloads accept component(config) and
-// spreads, but the compiler requires a module-level const initialized with an
-// inline config, inline bindings/setup, and a literal providers list. The same
-// applies to directive(...) and derivation(...).
+// Static analyzability is a compiler rule, not a type: these overloads
+// accept component(config) and spreads, but the compiler requires a
+// module-level const initialized with an inline config, inline
+// bindings/setup, and a literal providers list. The same applies to
+// directive(...) and derivation(...).
 // ────────────────────────────────────────────────────────────────
 
 type SetupReturn<E, TMarkup extends TemplateMarkup = TemplateMarkup> =
@@ -483,7 +502,6 @@ type ValidateDerivationBindings<
     : never;
 };
 
-// With bindings (input-only; rejects model, output, fragment via never)
 export function derivation<
   B extends Record<string, DerivationBindingValue>,
   T,
@@ -535,32 +553,26 @@ interface DiTokenContract<Injects, Provides> {
   readonly [TOKEN_PROVIDES]: Provides;
 }
 
-// Base token — inject() returns T, provide factory returns T.
 export interface DiToken<T> extends DiTokenContract<T, T> {}
 
-// Multi token — inject() returns T[], provide factory returns one T item.
 export interface DiMultiToken<T>
   extends DiTokenContract<T[], T> {
   readonly [TOKEN_MULTI]: T;
 }
 
-// Single token with factory (shorthand-eligible).
 interface DiTokenWithFactory<T> extends DiToken<T> {
   readonly [TOKEN_WITH_FACTORY]: true;
 }
 
-// Multi token with factory (shorthand-eligible).
 interface DiMultiTokenWithFactory<T> extends DiMultiToken<T> {
   readonly [TOKEN_WITH_FACTORY]: true;
 }
 
-// Config: multi token with factory. Shorthand-eligible.
 interface DiMultiTokenWithFactoryConfig<T> {
   debugName?: string;
   factory: () => T;
 }
 
-// Config: single token with factory (autoProvided accepted).
 interface DiTokenWithFactoryConfig<T> {
   debugName?: string;
   factory: () => T;
@@ -568,12 +580,10 @@ interface DiTokenWithFactoryConfig<T> {
   multi?: never;
 }
 
-// Config: multi token without factory (explicit type parameter required).
 interface DiMultiTokenBaseConfig {
   debugName?: string;
 }
 
-// Config: single token without factory (explicit type parameter required).
 interface DiTokenBaseConfig {
   debugName?: string;
   autoProvided?: false;
@@ -612,6 +622,7 @@ export namespace injectionToken {
 // Result mapping:
 //   inject(Component) → component expose type
 //   inject(Directive) → directive expose type
+//   (generic declarations read at their constraints, §13)
 //   inject(DiToken)   → contract Injects type
 //   inject(Class)     → class instance
 //
@@ -623,16 +634,18 @@ export namespace injectionToken {
 type AbstractCtor<T = any> = abstract new (...args: any[]) => T;
 
 type StrictInjectionToken =
-  | ComponentInstance<any, any, any, any>
-  | DirectiveInstance<any, any, any>
+  | AnyComponent
+  | AnyDirective
   | DiTokenContract<any, any>
   | InjectionToken<any>
   | AbstractCtor<any>;
 
-type InjectResult<T> =
-  T extends ComponentInstance<any, infer E, any, any>
+// Distributes over T first, so a union of tokens maps member by member
+// (DeclarationOf<T> is not a naked type parameter).
+type InjectResult<T> = T extends unknown
+  ? DeclarationOf<T> extends ComponentInstance<any, infer E, any, any>
     ? E
-    : T extends DirectiveInstance<any, any, infer E>
+    : DeclarationOf<T> extends DirectiveInstance<any, any, infer E>
       ? E
       : T extends DiTokenContract<infer V, any>
         ? V
@@ -640,7 +653,8 @@ type InjectResult<T> =
           ? V
           : T extends AbstractCtor<infer V>
             ? V
-            : never;
+            : never
+  : never;
 
 export function inject<const T extends StrictInjectionToken>(
   token: T,
@@ -718,4 +732,57 @@ export function provide<const T extends ExplicitProviderToken>(
 
 export function provide(_token: any, _factory?: any): any {
   return {} as any;
+}
+
+// ────────────────────────────────────────────────────────────────
+// 13. GENERIC DECLARATION
+//
+// generic(<T extends C>() => component({ ... })) declares a generic
+// component; directive(...) and derivation(...) work the same way. The
+// inner call is an ordinary declaration: every rule of §7–§9 applies to
+// it unchanged, and T is in scope everywhere inside it (bindings, setup,
+// expose, providers' inputs) except a directive's host: ref<H>() must
+// not mention T (a compiler check), because host compatibility is
+// checked before use-site inference.
+//
+// The wrapper is type-only: the compiler unwraps it, so the emitted
+// definition is the inner declaration with T erased, exactly as for a
+// non-generic declaration. Static rule (a compiler check): a
+// module-level const, an inline parameterless arrow with at least one
+// type parameter, whose body is a direct declaration call.
+//
+// The declaration keeps the factory's type, so T can be instantiated at
+// the type level with an instantiation expression:
+//   ref<typeof Select<User>>()
+// An uninstantiated generic (ref<typeof Select>()) reads at T's
+// constraint. At template use sites the type checker instantiates T by
+// inference from the bound bindings.
+// ────────────────────────────────────────────────────────────────
+
+declare const GENERIC: unique symbol;
+
+// Every declaration carries BINDINGS. The constraint names nothing else on
+// purpose: a constraint mentioning ComponentInstance<..., any> would become
+// the contextual return type of the inner call and infer its root as any.
+type Declaration = { readonly [BINDINGS]: unknown };
+
+export type GenericDeclaration<F extends () => Declaration> = F & {
+  readonly [GENERIC]: true;
+};
+
+// The declaration a (possibly generic) declaration stands for: the inner
+// declaration for a generic one (instantiated, or at the constraint), the
+// declaration itself otherwise.
+export type DeclarationOf<T> = T extends { readonly [GENERIC]: true }
+  ? T extends () => infer D
+    ? D
+    : never
+  : T;
+
+export function generic<F extends () => Declaration>(
+  factory: F,
+): GenericDeclaration<F>;
+
+export function generic(factory: any): any {
+  return factory;
 }

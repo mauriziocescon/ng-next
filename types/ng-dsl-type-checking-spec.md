@@ -584,6 +584,8 @@ COMPONENT-ELEMENT
 ─────────────────────────────────────────────────────────────────
 C = resolve(tag, Γ)
 C : ComponentInstance<B, E, M, R>                          → D003 otherwise
+  (a generic C is first instantiated: B, E are those of
+   GENERIC-INSTANTIATION(C, node), §12; M and R never mention T)
 
 node.classes ≠ []        → D023
 node.styles ≠ []         → D023
@@ -665,6 +667,17 @@ Declaration site
   the call is the initializer of a module-level `const`       → D008
   (not created inside a function, loop, or conditional)
 
+Generic declaration
+  the initializer may instead be generic(<factory>), where the
+  factory is an inline arrow function with
+    at least one type parameter (constraints and defaults allowed)
+    no value parameters
+    an expression body that is a direct component(...),
+      directive(...) or derivation(...) call                  → D008
+  the inner call is the declaration: every rule below applies
+  to it unchanged, with the factory's type parameters in scope
+  generic(...) has no runtime effect: the compiler unwraps it
+
 Config
   the argument is an object literal                            → D008
   no spread, no computed keys                                  → D008
@@ -683,6 +696,14 @@ Providers                                                      → D007
 The same rule applies to directive(...) (§7.2) and derivation(...)
 (§9.1); keys a declaration kind does not admit are already rejected by
 its TypeScript signature.
+
+A generic declaration is read at its type parameters' constraints
+wherever no instantiation is available: refs and inject() of
+`typeof C` (an explicit `typeof C<User>` instantiates it), root types
+(§6), and providers — tokens are module-level consts, so what providers
+registers cannot vary with T. Host types never mention T
+(BINDING-PRIMITIVE-PLACEMENT). Use sites instantiate it by inference
+(§12 GENERIC-INSTANTIATION).
 
 Precedence: D008 is reported before any rule that inspects the config's
 contents. A setup that is not inline reports D008, and its @{ } literal
@@ -757,7 +778,11 @@ derivation(...).
                                                     no wrapper calls)
 
 element<T>() may appear only as the direct value of `rootNode`.
-A directive's `host` must be a direct ref<H>() call.
+A directive's `host` must be a direct ref<H>() call. In a generic
+declaration (STATIC-DECLARATION), H must not mention the factory's type
+parameters: host compatibility (§7) is checked before use-site inference,
+so a host type that depends on T could be inferred narrower than the
+element the directive is attached to.
 
 Calling a binding primitive or element() anywhere else — in setup,
 providers, or module scope — or breaking any premise above → D004.
@@ -776,7 +801,8 @@ written inline, and is a function type:
 
   every parameter is named and typed
   no optional parameters (p?: T), no rest parameters (...p: T[])
-  no type parameters, no `this` parameter
+  no type parameters of its own, no `this` parameter (it may refer
+    to the type parameters of an enclosing generic declaration)
   the return type is written `void`
   not a type alias or any other indirection
 Violation → D004
@@ -909,6 +935,10 @@ CHECK-DIRECTIVE-USE (§7).
 ```
 
 RN(C) and Root(C) follow §5.1 ELEMENT-ROOT (D041/D042/D043/D044).
+For a generic declaration (§5.1) Root(C) is read at the type parameters'
+constraints. A root that mentions a type parameter (`rootNode: element<T>()`)
+needs no separate rule: no concrete root element is assignable to an
+arbitrary T, so ELEMENT-ROOT reports D044.
 The host set identifies the attachment target; it does not narrow the public
 root type used for call-site directive compatibility.
 
@@ -921,6 +951,9 @@ CHECK-DIRECTIVE-USE(Γ, H_host, R_host, dir)
 ─────────────────────────────────────────────────────────────────
 D = resolve(dir.directiveName, Γ)                  → D002 if unresolved
 D : DirectiveInstance<H_D, B_D, E_D>               → D003 otherwise
+  (a generic D is first instantiated: B_D, E_D by
+   GENERIC-INSTANTIATION(D, dir), §12; H_D never mentions
+   the type parameters, §5.1 BINDING-PRIMITIVE-PLACEMENT)
 
 HOST-COMPAT:  H_host ⊑ H_D                         → D024
 UNIQUE:       D at most once per element in R_host  → D025
@@ -1077,6 +1110,8 @@ DERIVE
 ─────────────────────────────────────────────────────────────────
 D = resolve(derivation_name, Γ)                    → D002 if unresolved
 D : DerivationInstance<B_D, T>                     → D003 otherwise
+  (a generic D is first instantiated by
+   GENERIC-INSTANTIATION(D, node), §12)
 
 ∀ input ∈ node.inputs:  CHECK-INPUT(Γ, B_D, input)
 CHECK-REQUIRED(B_D, provided, "derivation")
@@ -1263,6 +1298,47 @@ BindingKind<V> =
   otherwise                        → unknown
 ```
 
+```
+GENERIC-INSTANTIATION(D, node)
+─────────────────────────────────────────────────────────────────
+D = generic(<T₁ extends C₁ = D₁, ..., Tₙ extends Cₙ = Dₙ>() => decl)
+
+The checker emits one type constructor per generic declaration, its
+type parameter list copied syntactically from the factory. D is a const,
+so the instantiated declaration is reached through a value-type query
+with an instantiation expression, typeof D<T₁, ...>, in both the
+parameter object and the return type:
+
+  ctor<T₁ extends C₁ = D₁, ...>(
+    bindings: { [k in keyof B]?: UseSite<B[k]> },
+  ): DeclarationOf<typeof D<T₁, ...>>
+
+  where B = the bindings of DeclarationOf<typeof D<T₁, ...>>
+
+  UseSite<input<V>>        = V                  (once: alike)
+  UseSite<model<V>>        = WritableSignal<V>  (model:) or V (one-way)
+  UseSite<output<V>>       = (value: V) => void (on: handler)
+  UseSite<fragment<F>>     = F                  (inline @fragment: its
+                                                 parameter list; name={x}:
+                                                 Fragment<F>)
+
+and checks one call per use site, with every binding the node provides —
+static attributes, inputs, models, outputs, inline and implicit
+fragments — as a single object argument. T is inferred by TypeScript
+call inference over all of them together; a parameter no binding
+mentions takes its default, then its constraint. The instantiated
+declaration replaces D in the judgment that requested it (§5, §7, §9).
+
+Errors are the call's TypeScript diagnostics, mapped to the binding they
+point at → D017 (constraint violations included).
+─────────────────────────────────────────────────────────────────
+```
+
+This is the shape Angular's template type checker already uses for
+generic directive classes (type constructors). Explicit use-site type
+arguments (`<Select<User> ... />`) are not specified: inference, with the
+constraint as fallback, is the only instantiation at use sites.
+
 ---
 
 ## 13. Diagnostic Summary
@@ -1272,11 +1348,11 @@ BindingKind<V> =
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call, or its type mentions a generic declaration's type parameter; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
-| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string), or setup does not return `TemplateMarkup` or `{ template }` | Error |
+| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call), or setup does not return `TemplateMarkup` or `{ template }` | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
 | D010 | Binding: Existence | Unknown attribute/property on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
@@ -1369,6 +1445,10 @@ bindings: { children: fragment<() => void>() }                 // ✅
 // D004 — rootNode / host not a direct call
 const root = element<HTMLButtonElement>();          // ❌ D004
 export const d = directive({ host: myHost, setup: () => {} })  // ❌ D004: host must be a direct ref<H>() call
+export const g = generic(<T extends HTMLElement>() =>
+  directive({ host: ref<T>(), bindings: { peer: input.required<T>(), picked: output<T>() }, setup: () => {} }),
+); // ❌ D004: host type mentions T — <div use:g(peer={inputEl})> infers T = HTMLInputElement
+   //    from the binding, HOST-COMPAT passes at the constraint, and picked can emit the div as T
 
 // D005 — children is not a fragment
 bindings: { children: input<string>() } // ❌ D005
@@ -1405,6 +1485,18 @@ function makeComponent() {
 // Permitted: a const string is statically resolvable
 const CSS = `.x { color: red; }`;
 export const E = component({ style: CSS, setup: () => @{} }); // ✅
+
+// D008 — generic declaration not statically analyzable
+export const G1 = generic(<T,>(items: T[]) => component({ setup: () => @{} })); // ❌ D008: value parameter
+export const G2 = generic(<T,>() => { return component({ setup: () => @{} }); }); // ❌ D008: block body
+export const G3 = generic(() => component({ setup: () => @{} }));           // ❌ D008: no type parameter
+export const G4 = generic(<T,>() => makeSelect<T>());                        // ❌ D008: not a direct declaration call
+export const Select = generic(<T extends { id: string }>() =>
+  component({
+    bindings: { items: input.required<T[]>(), label: input.required<(item: T) => string>() },
+    setup: ({ items, label }) => @{ ... },
+  }),
+); // ✅
 
 // D009 — multiple @{ } literals / early return with markup
 const Bad = component({
@@ -1457,6 +1549,11 @@ const AlsoBad = component({
 
 // D017 — type mismatch
 <Counter count={'five'} /> // ❌ D017: string not assignable to number
+
+// D017 — generic instantiation (Select above, users: User[])
+<Select items={users} label={(u) => u.name} />    // ✅ T = User
+<Select items={users} label={(u) => u.missing} /> // ❌ D017: 'missing' does not exist on User
+<Select items={[1, 2]} label={(n) => ''} />       // ❌ D017: number does not satisfy { id: string }
 
 // D018 — model bound to non-writable
 <input model:value={computed(() => 'x')} /> // ❌ D018
