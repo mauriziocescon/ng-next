@@ -652,6 +652,10 @@ imported from Angular), not by its local name. Every declaration must be
 statically analyzable: the compiler reads its whole shape from source,
 without executing code and without type inference.
 
+The callee is the imported binding itself — a named import (renaming in
+the import clause is fine) or a namespace member (`ng.component`). A
+local alias (`const c = component; c({...})`) is not recognized → D008.
+
 Statically resolvable value: a literal, or an identifier bound by a
 module-level `const` (in this file or imported) to a statically
 resolvable value. Calls, spreads, conditionals and computed keys are
@@ -664,6 +668,8 @@ Declaration site
 Config
   the argument is an object literal                            → D008
   no spread, no computed keys                                  → D008
+  no shorthand properties (`{ bindings, setup }` is a reference
+    to outer variables, not an inline value)                   → D004 / D008
   setup is an inline arrow function or function expression     → D008
   style / styleUrl is a statically resolvable string           → D008
 
@@ -741,6 +747,8 @@ fragment.required() may appear only as direct property values of the
 derivation(...).
 
   bindings is an object literal                    (not a reference)
+    optionally wrapped in `satisfies T` for interface conformance,
+    or in parentheses; nothing else (no `as`, no calls)
   keys are identifiers or string literals          (no computed keys)
   no spread
   each value is a direct call to a binding primitive
@@ -1232,11 +1240,11 @@ BindingKind<V> =
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
-| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, spread, computed key); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call | Error |
+| D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
-| D008 | Declaration | Declaration is not statically analyzable (not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string), or setup does not return `TemplateMarkup` or `{ template }` | Error |
+| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string), or setup does not return `TemplateMarkup` or `{ template }` | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
 | D010 | Binding: Existence | Unknown attribute/property on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
@@ -1307,6 +1315,12 @@ export const RefBindings = component({ bindings: shared, setup: () => @{} })    
 export const SpreadBindings = component({ bindings: { ...shared }, setup: () => @{} })  // ❌ D004: spread
 export const ComputedKey = component({ bindings: { [key]: input() }, setup: () => @{} }) // ❌ D004: computed key
 export const CondBinding = component({ bindings: { v: flag ? input(1) : input(2) }, setup: () => @{} }) // ❌ D004: conditional
+export const Shorthand = component({ bindings, setup: () => @{} })   // ❌ D004: shorthand is a reference
+// Permitted: satisfies keeps the literal statically analyzable
+export const Sorted = component({
+  bindings: { sort: output<SortEvent>() } satisfies Sortable,
+  setup: () => @{},
+}); // ✅
 
 // D004 — rootNode / host not a direct call
 const root = element<HTMLButtonElement>();          // ❌ D004
@@ -1339,6 +1353,8 @@ export const A = component(config);                      // ❌ D008: config is 
 export const B = component({ ...base, setup: () => @{} }); // ❌ D008: spread
 export const C = component({ setup: sharedSetup });      // ❌ D008: setup not inline
 export const D = component({ style: theme(), setup: () => @{} }); // ❌ D008: style not resolvable
+const c = component;
+export const F = c({ setup: () => @{} });                // ❌ D008: callee is a local alias
 function makeComponent() {
   return component({ setup: () => @{} });                // ❌ D008: not a module-level const
 }
