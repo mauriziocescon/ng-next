@@ -385,6 +385,8 @@ export const RefShowcase = component({
 
 Fragment sources are similar to [Svelte snippets](https://svelte.dev/docs/svelte/snippet): branded functions that return HTML markup. The returned markup is opaque — it cannot be manipulated like [React Children (legacy)](https://react.dev/reference/react/Children) or [Solid children](https://www.solidjs.com/tutorial/props_children).
 
+Fragment bindings follow the same rule as inputs: what a component receives through `bindings` is a signal. Read it, then invoke the source — `@render(row()(item))`. A local `@fragment` is a source, not a binding, so it is invoked directly — `@render(row(item))`.
+
 Every component has a `rootNode`: the target that directives from the call site are attached to. When it is omitted from the component definition, `rootNode` defaults to `RootNode`, which acts as a parent node for the template, much like an `ng-container` does; it matches every directive that does not require a real element. 
 
 A native-element root can instead be declared with `element<HTMLElement>()` (or a subtype or an SVG element); in that case the template must have a single root node that is a native element and is not wrapped in any control flow (`@if`/`@for`/`@switch`), `@defer` block, or `@boundary` block. Compatible directives declared at the call site are then attached to it.
@@ -484,6 +486,7 @@ export const Menu = component({
     <h1> Total items: {items().length} </h1>
 
     @for (item of items(); track item.id) {
+      // menuItem is a binding (signal): read, then invoke
       @render(menuItem()(item))
     }
   },

@@ -49,5 +49,5 @@ export const Menu = component({
 ```
 
 <div class="annotation" role="note">
-  <strong>Type-safe slots:</strong> the fragment's parameter list is typed at the declaration site. The component reads and invokes <code>menuItem()(item)</code> — the compiler checks the argument against the declared signature <code>(item: {'{'}id: string; desc: string{'}'}) =&gt; void</code>. A fragment binding is always declared by its signature — <code>() =&gt; void</code> when it takes no parameters; arguments match positionally.
+  <strong>Type-safe slots:</strong> the fragment's parameter list is typed at the declaration site. The component reads and invokes <code>menuItem()(item)</code> — the compiler checks the argument against the declared signature <code>(item: {'{'}id: string; desc: string{'}'}) =&gt; void</code>. A fragment binding is always declared by its signature — <code>() =&gt; void</code> when it takes no parameters; arguments match positionally. Like an input, a received fragment is a signal: <code>menuItem()</code> reads it, <code>(item)</code> invokes it. A local <code>@fragment</code> is invoked directly.
 </div>

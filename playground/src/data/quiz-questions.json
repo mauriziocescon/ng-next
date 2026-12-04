@@ -147,6 +147,13 @@
     "explanation": "Correct. Setup receives row as Signal<Fragment<(item: Item) => void>>. row()(item) reads the required source, then invokes it with the typed item argument inside @for."
   },
   {
+    "category": "Fragments: Named",
+    "description": "Received fragment invoked without reading the binding first.",
+    "code": "export const List = component({\n  bindings: {\n    items: input.required<Item[]>(),\n    row: fragment.required<(item: Item) => void>(),\n  },\n  setup: ({ items, row }) => @{\n    @for (item of items(); track item.id) {\n      @render(row(item))\n    }\n  },\n});",
+    "valid": false,
+    "explanation": "Invalid. Like an input, a received fragment binding is a signal: setup receives row as Signal<Fragment<(item: Item) => void>>. Read it, then invoke the source: @render(row()(item)). Only a local @fragment is invoked directly, as row(item)."
+  },
+  {
     "category": "Component Root",
     "description": "Applying a use: directive to a component that omits rootNode (default RootNode).",
     "code": "const tooltip = directive({\n  host: ref<HTMLElement>(),\n  bindings: {\n    message: input.required<string>(),\n  },\n  setup: ({ message }, { host }) => {\n    afterRenderEffect(() => { /* ... */ });\n  },\n});\n\n// Button omits rootNode, so its root defaults to RootNode\nconst Button = component({\n  bindings: {\n    children: fragment.required<() => void>(),\n  },\n  setup: ({ children }) => @{\n    <button>@render(children()())</button>\n  },\n});\n\nexport const App = component({\n  setup: () => @{\n    <Button use:tooltip(message={'hi'})>\n      Click\n    </Button>\n  },\n});",
