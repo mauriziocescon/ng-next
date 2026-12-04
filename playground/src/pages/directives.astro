@@ -216,7 +216,7 @@ const Button = component({
   rootNode: element<HTMLButtonElement>(),
   bindings: {
     disabled: input<boolean>(false),
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ disabled, children }) => @{
     <button disabled={disabled()}>

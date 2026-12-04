@@ -385,6 +385,8 @@ export const RefShowcase = component({
 
 Fragment sources are similar to [Svelte snippets](https://svelte.dev/docs/svelte/snippet): branded functions that return HTML markup. The returned markup is opaque — it cannot be manipulated like [React Children (legacy)](https://react.dev/reference/react/Children) or [Solid children](https://www.solidjs.com/tutorial/props_children).
 
+Fragment bindings follow the same rule as inputs: what a component receives through `bindings` is a signal. Read it, then invoke the source — `@render(row()(item))`. A local `@fragment` is a source, not a binding, so it is invoked directly — `@render(row(item))`.
+
 Every component has a `rootNode`: the target that directives from the call site are attached to. When it is omitted from the component definition, `rootNode` defaults to `RootNode`, which acts as a parent node for the template, much like an `ng-container` does; it matches every directive that does not require a real element. 
 
 A native-element root can instead be declared with `element<HTMLElement>()` (or a subtype or an SVG element); in that case the template must have a single root node that is a native element and is not wrapped in any control flow (`@if`/`@for`/`@switch`), `@defer` block, or `@boundary` block. Compatible directives declared at the call site are then attached to it.
@@ -416,7 +418,7 @@ import { component, fragment } from '@angular/core';
 export const Menu = component({
   bindings: {
     // Delivered from nested content, inline @fragment, or children={source}. Reserved name.
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ children }) => {
     /** ... **/
@@ -434,7 +436,7 @@ export const Menu = component({
 
 export const MenuItem = component({
   bindings: {
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ children }) => @{
     @render(children()())
@@ -478,12 +480,13 @@ import { component, input, fragment } from '@angular/core';
 export const Menu = component({
   bindings: {
     items: input.required<{ id: string, desc: string }[]>(),
-    menuItem: fragment.required<[{ id: string, desc: string }]>(),
+    menuItem: fragment.required<(item: { id: string, desc: string }) => void>(),
   },
   setup: ({ items, menuItem }) => @{
     <h1> Total items: {items().length} </h1>
 
     @for (item of items(); track item.id) {
+      // menuItem is a binding (signal): read, then invoke
       @render(menuItem()(item))
     }
   },
@@ -553,7 +556,7 @@ export const Alert = component({
   bindings: {
     kind: input<'info' | 'warn' | 'error'>('info'),
     dismiss: output<void>(),
-    children: fragment<void>(),
+    children: fragment<() => void>(),
   },
   setup: ({ kind, dismiss, children }) => @{
     <div class={'alert alert-' + kind()}>
@@ -610,7 +613,7 @@ export const Button = component({
     style: input<string>(''),
     disabled: input<boolean>(false),
     click: output<void>(),
-    children: fragment.required<void>(),
+    children: fragment.required<() => void>(),
   },
   setup: ({ type, class: className, style, disabled, click, children }) => {
     const innerStyle = computed(() => `${style()}; color: red;`);
@@ -778,6 +781,7 @@ Angular templates are also not plain HTML. They require Angular-specific knowled
 If `.ng` files make co-location the default, they should still preserve Angular's strengths:
 
 - tooling and agents get stable structural markers (`component`, `directive`, `derivation`, `fragment`),
+- declarations are statically analyzable: a module-level `const` initialized with an inline config, inline `bindings` and `setup`, and a literal `providers` list — no spreads, references, or computed keys, so contracts are read from source, not inferred,
 - bindings stay explicit, statically typed, and remain the public API surface,
 - `setup` owns component-local logic and runs once at component creation,
 - provider declarations stay separate from setup/template logic,
@@ -808,7 +812,7 @@ export const DataTable = component({
     rows: input.required<Row[]>(),
     selected: model<Row | null>(),
     sort: output<SortEvent>(),
-    rowTemplate: fragment<[Row]>(),
+    rowTemplate: fragment<(row: Row) => void>(),
   },
   setup: ({ rows, selected, sort, rowTemplate }) => {
     const sorted = linkedSignal(() => defaultSort(rows()));

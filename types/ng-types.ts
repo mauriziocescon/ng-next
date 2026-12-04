@@ -53,40 +53,63 @@ declare const FRAGMENT_OPTIONAL: unique symbol;
 declare const FRAGMENT_REQUIRED: unique symbol;
 declare const FRAGMENT_SOURCE: unique symbol;
 
-type IsTuple<T extends readonly unknown[]> = number extends T['length']
-  ? false
-  : true;
+export type FragmentSignature = (...args: any[]) => void;
 
-// Tuple types declare the fragment's parameter list. Open array types are
-// treated as a single array payload, not as a variadic list of array items.
-type FragmentArgs<T> = [T] extends [void]
-  ? []
-  : T extends readonly unknown[]
-    ? IsTuple<T> extends true
-      ? [...T]
-      : [T]
-    : [T];
+declare const MISSING_FRAGMENT_SIGNATURE: unique symbol;
+type MissingFragmentSignature = FragmentSignature & {
+  readonly [MISSING_FRAGMENT_SIGNATURE]: true;
+};
 
-export type Fragment<T = void> = {
-  (...args: FragmentArgs<T>): TemplateMarkup;
+type FragmentParamsAreFixed<P extends unknown[]> =
+  number extends P['length']
+    ? false // rest parameter
+    : [P['length']] extends [Required<P>['length']]
+      ? true
+      : false; // optional parameter
+
+declare const FRAGMENT_SIGNATURE_ERROR: unique symbol;
+export type FragmentSignatureError<Message extends string> = {
+  readonly [FRAGMENT_SIGNATURE_ERROR]: Message;
+};
+
+type FragmentSignatureProblem<F extends FragmentSignature> =
+  [F] extends [MissingFragmentSignature]
+    ? FragmentSignatureError<'fragment signature required: write fragment<() => void>() or fragment<(item: Item) => void>()'>
+    : [ReturnType<F>] extends [void]
+      ? FragmentParamsAreFixed<Parameters<F>> extends true
+        ? never
+        : FragmentSignatureError<'fragment parameters cannot be optional or rest'>
+      : FragmentSignatureError<'fragment signature must return void'>;
+
+type CheckedFragmentBinding<F extends FragmentSignature, Binding> =
+  [FragmentSignatureProblem<F>] extends [never]
+    ? Binding
+    : FragmentSignatureProblem<F>;
+
+export type Fragment<F extends FragmentSignature> = {
+  (...args: Parameters<F>): TemplateMarkup;
   readonly [FRAGMENT_SOURCE]: true;
 };
 
-export type OptionalFragmentBinding<T> = {
-  readonly [FRAGMENT]: T;
+export type OptionalFragmentBinding<F extends FragmentSignature> = {
+  readonly [FRAGMENT]: F;
   readonly [FRAGMENT_OPTIONAL]: true;
 };
-export type RequiredFragmentBinding<T> = {
-  readonly [FRAGMENT]: T;
+export type RequiredFragmentBinding<F extends FragmentSignature> = {
+  readonly [FRAGMENT]: F;
   readonly [FRAGMENT_REQUIRED]: true;
 };
-export type FragmentBinding<T> =
-  | OptionalFragmentBinding<T>
-  | RequiredFragmentBinding<T>;
+export type FragmentBinding<F extends FragmentSignature> =
+  | OptionalFragmentBinding<F>
+  | RequiredFragmentBinding<F>;
 
-export declare function fragment<T>(): OptionalFragmentBinding<T>;
+export declare function fragment<
+  F extends FragmentSignature = MissingFragmentSignature,
+>(): CheckedFragmentBinding<F, OptionalFragmentBinding<F>>;
 export declare namespace fragment {
-  export function required<T>(): RequiredFragmentBinding<T>;
+  export function required<
+    F extends FragmentSignature = MissingFragmentSignature,
+  >(): CheckedFragmentBinding<F, RequiredFragmentBinding<F>>;
 }
 
 declare const ELEMENT: unique symbol;
@@ -241,10 +264,10 @@ type InputKeys<B> = {
 type InputsOnly<B> = Pick<B, InputKeys<B>>;
 
 type SetupBindingValue<V> =
-  V extends RequiredFragmentBinding<infer T>
-    ? Signal<Fragment<T>>
-    : V extends OptionalFragmentBinding<infer T>
-      ? Signal<Fragment<T> | undefined>
+  V extends RequiredFragmentBinding<infer F extends FragmentSignature>
+    ? Signal<Fragment<F>>
+    : V extends OptionalFragmentBinding<infer F extends FragmentSignature>
+      ? Signal<Fragment<F> | undefined>
       : V;
 
 type SetupBindings<B> = {
@@ -257,7 +280,7 @@ type ValidateComponentBindings<
   [K in keyof B]: K extends 'ref'
     ? never
     : K extends 'children'
-      ? B[K] extends FragmentBinding<void>
+      ? B[K] extends FragmentBinding<() => void>
         ? B[K]
         : never
       : B[K];
@@ -340,6 +363,12 @@ export function refMany(): any {
 //
 // The declaration is never visible to setup, but the declared root type R
 // is inferred and carried in ComponentInstance so consumers can read it via ComponentRootOf.
+//
+// Static analyzability (spec §5.1 STATIC-DECLARATION, D004/D007/D008) is a
+// compiler rule, not a type: these overloads accept component(config) and
+// spreads, but the compiler requires a module-level const initialized with an
+// inline config, inline bindings/setup, and a literal providers list. The same
+// applies to directive(...) and derivation(...).
 // ────────────────────────────────────────────────────────────────
 
 type SetupReturn<E, TMarkup extends TemplateMarkup = TemplateMarkup> =
