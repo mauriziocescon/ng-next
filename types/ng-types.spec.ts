@@ -1955,6 +1955,15 @@ export const genericUntypedDerivation = generic(<T,>() =>
 // @ts-expect-error the factory must return a declaration
 export const _NotADeclaration = generic(<T,>() => 42);
 
+// Known gap, pinned on purpose: calling a generic declaration type-checks,
+// because its call signature is what `typeof GenericSelect<User>` needs.
+// The compiler rejects the call (D008). If the types ever reject it, turn
+// this into a @ts-expect-error and drop the compiler-only note in the spec.
+const _calledAsValue = GenericSelect<User>();
+type _CalledAsValue = Assert<
+  IsEqual<typeof _calledAsValue, DeclarationOf<typeof GenericSelect<User>>>
+>;
+
 const _injectedSelect = inject(GenericSelect);
 const _injectedId: string = _injectedSelect.first().id;
 

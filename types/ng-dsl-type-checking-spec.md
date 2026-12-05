@@ -691,6 +691,14 @@ Generic declaration
   to it unchanged, with the factory's type parameters in scope
   generic(...) has no runtime effect: the compiler unwraps it
 
+  the declared const is a declaration, not a function: a call
+    (`Select()`, `Select<User>()`, `Select?.()`) is rejected      → D008
+  its type keeps the factory's call signature only so that type
+    queries can instantiate it (`typeof Select<User>`); TypeScript
+    alone accepts the call, so the compiler must reject it
+  every other use is unchanged: a tag, `use:` or `@derive` target,
+    `inject(Select)`, `ref<typeof Select>()`, an import or export
+
 Config
   the argument is an object literal                            → D008
   no spread, no computed keys                                  → D008
@@ -1370,7 +1378,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
-| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call), or setup does not return `TemplateMarkup` or `{ template }` | Error |
+| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup` or `{ template }` | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
 | D010 | Binding: Existence | Unknown attribute/property on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
@@ -1511,6 +1519,12 @@ export const Select = generic(<T extends { id: string }>() =>
     setup: ({ items, label }) => @{ ... },
   }),
 ); // ✅
+
+// D008 — a generic declaration called as a function (TypeScript accepts it)
+const UserSelect = Select<User>();                  // ❌ D008: not a function
+type UserSelectDecl = typeof Select<User>;          // ✅ type-level instantiation
+const sel = ref<typeof Select<User>>();             // ✅
+const api = inject(Select);                         // ✅ a value use, not a call
 
 // D009 — multiple @{ } literals / early return with markup
 const Bad = component({

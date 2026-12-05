@@ -817,6 +817,11 @@ export function provide(_token: any, _factory?: any): any {
 // An uninstantiated generic (ref<typeof Select>()) reads at T's
 // constraint. At template use sites the type checker instantiates T by
 // inference from the bound bindings.
+//
+// Keeping the factory's call signature is what makes `typeof Select<User>`
+// work, but it also lets `Select<User>()` type-check. TypeScript cannot strip
+// a generic call signature while preserving it for instantiation, so calling a
+// generic declaration is rejected by the compiler (D008), not by these types.
 // ────────────────────────────────────────────────────────────────
 
 declare const GENERIC: unique symbol;
