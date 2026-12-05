@@ -911,6 +911,25 @@ type _ExposeInferredFromSetup = Assert<
 >;
 type _NoExposeIsVoid = Assert<IsEqual<ExposeOfTest<typeof NoExpose>, void>>;
 
+// An optional expose keeps its API type
+type OptionalExposeApi = { text: Signal<string> };
+const OptionalExpose = component({
+  setup: (): { template: TemplateMarkup; expose?: OptionalExposeApi } => ({
+    template: tmpl,
+  }),
+});
+type _OptionalExposeInferred = Assert<
+  IsEqual<ExposeOfTest<typeof OptionalExpose>, OptionalExposeApi>
+>;
+const _optionalExposeRef = ref<typeof OptionalExpose>();
+const _optionalExposeRead: OptionalExposeApi | undefined = _optionalExposeRef();
+const _optionalExposeInject: OptionalExposeApi = inject(OptionalExpose);
+
+const TemplateOnly = component({ setup: () => ({ template: tmpl }) });
+type _TemplateOnlyIsVoid = Assert<
+  IsEqual<ExposeOfTest<typeof TemplateOnly>, void>
+>;
+
 const mixedRef = ref<typeof MixedExpose>();
 const _mixedLabel: InputSignal<string> | undefined = mixedRef()?.label;
 const _mixedDoubled: Signal<number> | undefined = mixedRef()?.doubled;

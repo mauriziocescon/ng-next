@@ -481,7 +481,13 @@ type ExactSetupReturn<S> = S extends TemplateMarkup
       [K in Exclude<keyof S, 'template' | 'expose'>]: SetupReturnError<'setup may return only { template } or { template, expose }'>;
     };
 
-type SetupExposeOf<S> = S extends { expose: infer E } ? E : void;
+// `expose?: infer E` also matches an optional expose (inferring E without
+// undefined); the keyof check keeps { template } (no expose key) at void.
+type SetupExposeOf<S> = S extends { expose?: infer E }
+  ? 'expose' extends keyof S
+    ? E
+    : void
+  : void;
 type SetupTemplateOf<S> = S extends TemplateMarkup
   ? S
   : S extends { template: infer M extends TemplateMarkup }
