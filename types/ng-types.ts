@@ -13,6 +13,13 @@ import {
   type Signal,
 } from '@angular/core';
 
+// Legend:
+// - Unmarked: the API contract.
+// - Emulated compiler check: a rule the .ng compiler enforces anyway (see the
+//   D-codes in the spec), mirrored here for plain-tsc feedback; optional and
+//   approximate.
+// - tsc-only: an inference workaround that a real compiler would not need (§2).
+
 // ────────────────────────────────────────────────────────────────
 // 1. TEMPLATE MARKUP
 //
@@ -141,6 +148,8 @@ type Declaration = { readonly [DECLARATION]: true };
 // These do not exist in Angular today. They use unique symbols
 // so TypeScript treats each as a distinct nominal type rather
 // than a plain object.
+//
+// Emulated compiler checks: FragmentSignatureProblem (and its helpers), ElementError.
 // ────────────────────────────────────────────────────────────────
 
 declare const FRAGMENT: unique symbol;
@@ -294,6 +303,8 @@ export type DerivationBindingValue = InputSignal<any>;
 // only (excluding ModelSignal, which extends InputSignal in
 // Angular's type hierarchy) and unwraps their BindingDecl brand.
 // Used by `providers`.
+//
+// Emulated compiler checks: ValidateComponentBindings. tsc-only: StoredRoot.
 // ────────────────────────────────────────────────────────────────
 
 declare const ROOT_NODE: unique symbol;
@@ -464,6 +475,8 @@ export declare function refMany<T extends AnyComponent | AnyDirective>(): Ref<
 // module-level const initialized with an inline config, inline
 // bindings/setup, and a literal providers list. The same applies to
 // directive(...) and derivation(...).
+//
+// Emulated compiler checks: ExactSetupReturn, SyncDirectiveSetupReturn (used in §9).
 // ────────────────────────────────────────────────────────────────
 
 type SetupReturn =
@@ -597,6 +610,8 @@ export declare function directive<
 // is destroyed, recomputed (not recreated) when signal inputs
 // change. In a @for loop each iteration owns an independent
 // instance with its own injection context.
+//
+// Emulated compiler checks: ValidateDerivationBindings.
 // ────────────────────────────────────────────────────────────────
 
 declare const RESULT: unique symbol;
