@@ -492,18 +492,18 @@ type SetupTemplateOf<S> = S extends TemplateMarkup
 // a conditional stays deferred for a type parameter return (setup returning a
 // T from generic(<T extends string>() => ...)), while a constraint is checked
 // through T's own constraint. An unconstrained T is rejected: it may be a Promise.
-// `object & { then?: never }` instead of `{ then?: never }` avoids the weak type
+// Only a callable `then` makes a thenable, so `then` may hold any non-function
+// value; functions are told apart from plain objects by their `call` member.
+// `object & { then?: ... }` instead of `{ then?: ... }` avoids the weak type
 // check, which would reject any object without a `then` key.
+type Primitive = string | number | boolean | bigint | symbol | null | undefined;
+
 type SyncDirectiveSetupReturn =
-  | string
-  | number
-  | boolean
-  | bigint
-  | symbol
-  | null
-  | undefined
+  | Primitive
   | void
-  | (object & { readonly then?: never });
+  | (object & {
+      readonly then?: Primitive | (object & { readonly call?: never });
+    });
 
 // With bindings
 export declare function component<

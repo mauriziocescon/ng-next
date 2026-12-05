@@ -952,6 +952,18 @@ const _NegAsyncDirective = directive({
   setup: async () => ({ toggle: () => {} }),
 });
 
+// A non-callable then does not make a thenable
+const _SyncDirectiveWithThenValue = directive({
+  host: ref<HTMLElement>(),
+  setup: () => ({ then: 1 }),
+});
+
+const _NegThenableDirective = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error a callable then makes the result a thenable
+  setup: () => ({ then: (resolve: (value: number) => void) => resolve(1) }),
+});
+
 const _NegAsyncDirectiveWithBindings = directive({
   host: ref<HTMLElement>(),
   // @ts-expect-error an async setup leaves the injection context (with no
