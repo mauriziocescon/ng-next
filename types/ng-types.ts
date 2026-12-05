@@ -2,7 +2,11 @@ import {
   HostAttributeToken,
   InjectionToken,
   type InjectOptions,
+  type InputOptionsWithTransform,
+  type InputOptionsWithoutTransform,
   type InputSignal,
+  type InputSignalWithTransform,
+  type ModelOptions,
   type ModelSignal,
   type OutputEmitterRef,
   type Provider,
@@ -112,6 +116,52 @@ export declare namespace fragment {
   >(): CheckedFragmentBinding<F, RequiredFragmentBinding<F>>;
 }
 
+declare const BINDING: unique symbol;
+
+export type BindingDecl<S, Required extends boolean> = S & {
+  readonly [BINDING]: { readonly signal: S; readonly required: Required };
+};
+
+type Unbrand<V> = V extends {
+  readonly [BINDING]: { readonly signal: infer S };
+}
+  ? S
+  : V;
+
+export interface InputFunction {
+  <T>(): BindingDecl<InputSignal<T | undefined>, false>;
+  <T>(
+    initialValue: T,
+    opts?: InputOptionsWithoutTransform<T>,
+  ): BindingDecl<InputSignal<T>, false>;
+  <T>(
+    initialValue: undefined,
+    opts: InputOptionsWithoutTransform<T>,
+  ): BindingDecl<InputSignal<T | undefined>, false>;
+  <T, TransformT>(
+    initialValue: T,
+    opts: InputOptionsWithTransform<T, TransformT>,
+  ): BindingDecl<InputSignalWithTransform<T, TransformT>, false>;
+  required: {
+    <T>(opts?: InputOptionsWithoutTransform<T>): BindingDecl<InputSignal<T>, true>;
+    <T, TransformT>(
+      opts: InputOptionsWithTransform<T, TransformT>,
+    ): BindingDecl<InputSignalWithTransform<T, TransformT>, true>;
+  };
+}
+
+export declare const input: InputFunction;
+
+export interface ModelFunction {
+  <T>(): BindingDecl<ModelSignal<T | undefined>, false>;
+  <T>(initialValue: T, opts?: ModelOptions): BindingDecl<ModelSignal<T>, false>;
+  required: {
+    <T>(opts?: ModelOptions): BindingDecl<ModelSignal<T>, true>;
+  };
+}
+
+export declare const model: ModelFunction;
+
 declare const ELEMENT: unique symbol;
 
 export type ElementBinding<T> = {
@@ -144,7 +194,8 @@ export interface Ref<T> extends Signal<T> {
 // with a mapped validator instead, because the narrowing has to name the
 // offending key (mapping it to `never`) rather than reject the whole record.
 // - Component: ValidateComponentBindings — reserves `children` / `ref`
-// - Directive: no validator — all four kinds allowed, no reserved names
+// - Directive: ValidateDirectiveBindings — identity mapping (all four kinds
+//   allowed, no reserved names); keeps untyped primitives from inferring `any`
 // - Derivation: ValidateDerivationBindings — inputs only
 //
 // The three aliases are exported so consumers can write the interface
@@ -186,7 +237,8 @@ export type DerivationBindingValue = AnyBindingValue;
 //
 // InputsOnly<B> filters a bindings record to InputSignal keys
 // only (excluding ModelSignal, which extends InputSignal in
-// Angular's type hierarchy). Used by `providers`.
+// Angular's type hierarchy) and unwraps their BindingDecl brand.
+// Used by `providers`.
 // ────────────────────────────────────────────────────────────────
 
 declare const ROOT_NODE: unique symbol;
@@ -201,6 +253,7 @@ export declare function isRootNode(
   host: DirectiveHostType,
 ): host is RootNode;
 
+declare const DECLARATION: unique symbol;
 declare const BINDINGS: unique symbol;
 declare const EXPOSE: unique symbol;
 declare const COMPONENT_TEMPLATE: unique symbol;
@@ -213,6 +266,7 @@ export type ComponentInstance<
   TMarkup extends TemplateMarkup = TemplateMarkup,
   R extends DirectiveHostType = RootNode,
 > = {
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [EXPOSE]: E;
   readonly [COMPONENT_TEMPLATE]: TMarkup;
@@ -221,6 +275,7 @@ export type ComponentInstance<
 
 export type DirectiveInstance<H extends DirectiveHostType, B, E = void> = {
   readonly [HOST]: H;
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [EXPOSE]: E;
 };
@@ -273,14 +328,14 @@ type InputKeys<B> = {
       : never;
 }[keyof B];
 
-type InputsOnly<B> = Pick<B, InputKeys<B>>;
+type InputsOnly<B> = { [K in InputKeys<B>]: Unbrand<B[K]> };
 
 type SetupBindingValue<V> =
   V extends RequiredFragmentBinding<infer F extends FragmentSignature>
     ? Signal<Fragment<F>>
     : V extends OptionalFragmentBinding<infer F extends FragmentSignature>
       ? Signal<Fragment<F> | undefined>
-      : V;
+      : Unbrand<V>;
 
 type SetupBindings<B> = {
   [K in keyof B]: SetupBindingValue<B[K]>;
@@ -296,6 +351,12 @@ type ValidateComponentBindings<
         ? B[K]
         : never
       : B[K];
+};
+
+type ValidateDirectiveBindings<
+  B extends Record<string, DirectiveBindingValue>,
+> = {
+  [K in keyof B]: B[K];
 };
 
 // Test-only export for diagnostic contract checks in ng-types.spec.ts
@@ -450,7 +511,7 @@ export function directive<
   E = void,
 >(config: {
   host: Ref<H | undefined>;
-  bindings: B;
+  bindings: B & ValidateDirectiveBindings<B>;
   setup: (
     bindings: SetupBindings<B>,
     context: { host: Ref<H | undefined> },
@@ -488,6 +549,7 @@ export function directive(config: any): any {
 declare const RESULT: unique symbol;
 
 export type DerivationInstance<B, T> = {
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [RESULT]: T;
 };
@@ -507,7 +569,7 @@ export function derivation<
   T,
 >(config: {
   bindings: B & ValidateDerivationBindings<B>;
-  setup: (bindings: B) => Signal<T>;
+  setup: (bindings: SetupBindings<B>) => Signal<T>;
 }): DerivationInstance<B, T>;
 
 // No bindings
@@ -759,18 +821,12 @@ export function provide(_token: any, _factory?: any): any {
 
 declare const GENERIC: unique symbol;
 
-// Every declaration carries BINDINGS. The constraint names nothing else on
-// purpose: a constraint mentioning ComponentInstance<..., any> would become
-// the contextual return type of the inner call and infer its root as any.
-type Declaration = { readonly [BINDINGS]: unknown };
+type Declaration = { readonly [DECLARATION]: true };
 
 export type GenericDeclaration<F extends () => Declaration> = F & {
   readonly [GENERIC]: true;
 };
 
-// The declaration a (possibly generic) declaration stands for: the inner
-// declaration for a generic one (instantiated, or at the constraint), the
-// declaration itself otherwise.
 export type DeclarationOf<T> = T extends { readonly [GENERIC]: true }
   ? T extends () => infer D
     ? D

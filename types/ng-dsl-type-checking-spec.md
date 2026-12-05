@@ -321,12 +321,17 @@ Violation → D015 (component), D016 (directive), D031 (derivation)
 
 `provided_fragments` includes all delivery mechanisms defined in §10.2.
 
-Note that only fragment binding declarations carry required-ness in the type:
-`RequiredFragmentBinding<F>` and `OptionalFragmentBinding<F>` are nominally
-distinct (`ng-types.ts`). Angular erases it for inputs and models —
-`input.required<User>()` and `input<User>(d)` are both `InputSignal<User>` —
-so a checker must read `required(k)` from the declaration site. There is no
-`InputSignal.required<T>` type to test against.
+Every binding declaration carries required-ness in its type, so a checker
+reads `required(k)` from `B` — including across package boundaries:
+
+  fragments          `RequiredFragmentBinding<F>` vs `OptionalFragmentBinding<F>`
+  inputs and models  `BindingDecl<S, true>` vs `BindingDecl<S, false>`, where S
+                     is the Angular signal (`InputSignal<User>`, `ModelSignal<T>`)
+
+`BindingDecl` is a brand on the declaration only (`ng-types.ts`): setup,
+providers and derivations receive the plain Angular signal S. Angular's own
+`input.required<User>()` and `input<User>(d)` both erase to `InputSignal<User>`,
+which is why the DSL's `input` / `model` wrap their return types.
 
 ### 3.6 Unknown Bindings Check
 
