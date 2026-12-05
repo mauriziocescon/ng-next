@@ -164,11 +164,20 @@ export declare const model: ModelFunction;
 
 declare const ELEMENT: unique symbol;
 
-export type ElementBinding<T> = {
+export type ElementBinding<T extends HTMLElement | SVGElement> = {
   readonly [ELEMENT]: T;
 };
 
-export declare function element<T>(): ElementBinding<T>;
+declare const ELEMENT_ERROR: unique symbol;
+export type ElementError<Message extends string> = {
+  readonly [ELEMENT_ERROR]: Message;
+};
+
+export declare function element<T extends HTMLElement | SVGElement>(): [
+  T,
+] extends [never]
+  ? ElementError<'element<never>() is not a root type: omit rootNode for the RootNode default'>
+  : ElementBinding<T>;
 
 // ────────────────────────────────────────────────────────────────
 // 3. REF
@@ -424,7 +433,9 @@ export function refMany(): any {
 // ────────────────────────────────────────────────────────────────
 // 7. COMPONENT
 //
-// setup returns TemplateMarkup directly or { template, expose? }.
+// setup returns TemplateMarkup directly or { template, expose? }. The object
+// form is exact: any other key is a type error (D008). E and TMarkup are read
+// off the inferred return S (SetupExposeOf / SetupTemplateOf).
 //
 // component(...) declares every component. `bindings` is the public API;
 // setup receives those binding objects; providers receive inputs only.
@@ -456,36 +467,57 @@ type SetupReturn<E, TMarkup extends TemplateMarkup = TemplateMarkup> =
   | { template: TMarkup } // full form, no expose
   | TMarkup; // shorthand: raw template
 
+declare const SETUP_RETURN_ERROR: unique symbol;
+export type SetupReturnError<Message extends string> = {
+  readonly [SETUP_RETURN_ERROR]: Message;
+};
+
+type ExactSetupReturn<S> = S extends TemplateMarkup
+  ? S
+  : S & {
+      [K in Exclude<keyof S, 'template' | 'expose'>]: SetupReturnError<'setup may return only { template } or { template, expose }'>;
+    };
+
+type SetupExposeOf<S> = S extends { expose: infer E } ? E : void;
+type SetupTemplateOf<S> = S extends TemplateMarkup
+  ? S
+  : S extends { template: infer M extends TemplateMarkup }
+    ? M
+    : never;
+
+type SyncDirectiveSetupReturn<E> =
+  E extends PromiseLike<any>
+    ? SetupReturnError<'directive setup must be synchronous: an async setup leaves the injection context'>
+    : E;
+
 // With bindings
 export function component<
   B extends Record<string, ComponentBindingValue>,
-  E = void,
-  TMarkup extends TemplateMarkup = TemplateMarkup,
+  S extends SetupReturn<unknown>,
   R extends HTMLElement | SVGElement = never,
 >(
   config: {
     bindings: B & ValidateComponentBindings<B>;
     rootNode?: ElementBinding<R>;
-    setup: (bindings: SetupBindings<B>) => SetupReturn<E, TMarkup>;
+    setup: (bindings: SetupBindings<B>) => ExactSetupReturn<S>;
     providers?: (inputs: InputsOnly<B>) => Provider[];
     style?: string;
     styleUrl?: string;
   },
-): ComponentInstance<B, E, TMarkup, StoredRoot<R>>;
+): ComponentInstance<B, SetupExposeOf<S>, SetupTemplateOf<S>, StoredRoot<R>>;
 
 // No bindings
 export function component<
-  E = void,
-  TMarkup extends TemplateMarkup = TemplateMarkup,
+  S extends SetupReturn<unknown>,
   R extends HTMLElement | SVGElement = never,
 >(config: {
   bindings?: never;
   rootNode?: ElementBinding<R>;
-  setup: () => SetupReturn<E, TMarkup>;
+  setup: () => ExactSetupReturn<S>;
   providers?: () => Provider[];
   style?: string;
   styleUrl?: string;
-}): ComponentInstance<{}, E, TMarkup, StoredRoot<R>>;
+}): ComponentInstance<{}, SetupExposeOf<S>, SetupTemplateOf<S>, StoredRoot<R>>;
 
 export function component(config: any): any {
   return config;
@@ -502,6 +534,8 @@ export function component(config: any): any {
 // can bind to. setup receives bindings as the first argument and
 // { host } as the second. Like components, directives can declare
 // providers; their callback receives inputs only, not host or expose.
+// setup must be synchronous: it runs in the injection context, so an
+// async setup (a PromiseLike return) is a type error (D008).
 // ────────────────────────────────────────────────────────────────
 
 // With bindings
@@ -515,7 +549,7 @@ export function directive<
   setup: (
     bindings: SetupBindings<B>,
     context: { host: Ref<H | undefined> },
-  ) => E;
+  ) => SyncDirectiveSetupReturn<E>;
   providers?: (inputs: InputsOnly<B>) => Provider[];
 }): DirectiveInstance<H, B, E>;
 
@@ -524,7 +558,10 @@ export function directive<H extends DirectiveHostType, E = void>(config: {
   host: Ref<H | undefined>;
   bindings?: never;
   providers?: () => Provider[];
-  setup: (bindings: {}, context: { host: Ref<H | undefined> }) => E;
+  setup: (
+    bindings: {},
+    context: { host: Ref<H | undefined> },
+  ) => SyncDirectiveSetupReturn<E>;
 }): DirectiveInstance<H, {}, E>;
 
 export function directive(config: any): any {

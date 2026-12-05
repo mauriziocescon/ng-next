@@ -736,6 +736,7 @@ SETUP-RETURN
 ─────────────────────────────────────────────────────────────────
 setup returns: M | { template: M } | { template: M, expose: E }
 where M : TemplateMarkup<TAst>
+The object form is exact: a key other than template / expose → D008
 Any other return shape → D008
 → component(...) : ComponentInstance<B, E, M, R>
 
@@ -868,6 +869,10 @@ ELEMENT-ROOT
 `element<SVGSVGElement>()`) opts into a native-element root. The declared
 root type is reflected in `ComponentInstance` as its `R` parameter, read via
 `ComponentRootOf<C>`.
+The bound `T ⊑ HTMLElement | SVGElement` is checked on the `element<T>()` call
+itself (`element<string>()`, `element<RootNode>()` are TypeScript errors there).
+`element<never>()` is rejected too: it does not fall back to the `RootNode`
+default — omit `rootNode` for that.
 
 RR(C) = the root nodes of T(C), excluding
   - declaration-only nodes: @let, @derive, @fragment
@@ -1049,6 +1054,16 @@ ref<H>() call, `bindings` an object literal, `setup` inline → D004 / D008.
 The callback must return Angular Provider[]; other type mismatches → D017.
 Host context and setup's expose result are not callback arguments.
 Provider semantics follow §5.1.
+─────────────────────────────────────────────────────────────────
+```
+
+```
+DIRECTIVE-SETUP-SYNC
+─────────────────────────────────────────────────────────────────
+setup: (bindings, { host }) => E    where E ⋢ PromiseLike<any>
+setup runs synchronously inside the directive's injection context; an
+async setup (or any setup returning a PromiseLike) would resume outside
+it and expose a Promise → D008
 ─────────────────────────────────────────────────────────────────
 ```
 
@@ -1378,7 +1393,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
-| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup` or `{ template }` | Error |
+| D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup`, `{ template }` or `{ template, expose }` (extra keys included), or a directive setup returns a `PromiseLike` (e.g. `async`) | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
 | D010 | Binding: Existence | Unknown attribute/property on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
@@ -1492,6 +1507,8 @@ providers: ({ mode }) => [provide(Api, () => mode() === 'mock' ? new MockApi() :
 
 // D008 — invalid setup return
 component({ setup: () => ({ expose: {} }) }) // ❌ D008
+component({ setup: () => ({ template: @{}, expose: {}, extra: 1 }) }) // ❌ D008: extra key
+directive({ host: ref<HTMLElement>(), setup: async () => ({}) })     // ❌ D008: async directive setup
 
 // D008 — declaration not statically analyzable
 const config = { setup: () => @{ <span>X</span> } };

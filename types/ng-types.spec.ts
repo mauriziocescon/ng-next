@@ -843,6 +843,39 @@ const MixedExpose = component({
   },
 });
 
+// setup returns exactly TemplateMarkup | { template } | { template, expose } (D008)
+const _NegSetupExtraKey = component({
+  setup: () => ({
+    template: tmpl,
+    expose: { text: '' },
+    // @ts-expect-error a key other than template / expose is rejected
+    extra: 1,
+  }),
+});
+
+const _NegSetupExtraKeyWithBindings = component({
+  // @ts-expect-error a key other than template / expose is rejected (with
+  // no overload matching, TS also reports the no-bindings overload's mismatch)
+  bindings: { label: input<string>() },
+  // @ts-expect-error a key other than template / expose is rejected
+  setup: () => {
+    const extra = 1;
+    return { template: tmpl, extra };
+  },
+});
+
+const _NegSetupExposeOnly = component({
+  // @ts-expect-error the object form requires template
+  setup: () => ({ expose: {} }),
+});
+
+type ExposeOfTest<C> =
+  C extends ComponentInstance<any, infer E, any, any> ? E : never;
+type _ExposeInferredFromSetup = Assert<
+  IsEqual<ExposeOfTest<typeof Child>, { text: Signal<string> }>
+>;
+type _NoExposeIsVoid = Assert<IsEqual<ExposeOfTest<typeof NoExpose>, void>>;
+
 const mixedRef = ref<typeof MixedExpose>();
 const _mixedLabel: InputSignal<string> | undefined = mixedRef()?.label;
 const _mixedDoubled: Signal<number> | undefined = mixedRef()?.doubled;
@@ -875,6 +908,22 @@ const ripple = directive({
   setup: ({}, { host }) => {
     const _hostEl: Ref<HTMLElement | undefined> = host;
   },
+});
+
+// A directive setup runs synchronously in the injection context
+const _NegAsyncDirective = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error an async setup would expose a Promise
+  setup: async () => ({ toggle: () => {} }),
+});
+
+const _NegAsyncDirectiveWithBindings = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error an async setup leaves the injection context (with no
+  // overload matching, TS also reports the no-bindings overload's mismatch)
+  bindings: { message: input<string>() },
+  // @ts-expect-error an async setup leaves the injection context
+  setup: async () => {},
 });
 
 const typedDir = directive({
@@ -1278,6 +1327,18 @@ const _NegRootNodeIsUnion = component({
   rootNode: element<HTMLElement | RootNode>(),
   setup: () => tmpl,
 });
+
+const _NegRootNodeIsNever = component({
+  // @ts-expect-error element<never>() does not fall back to the RootNode default
+  rootNode: element<never>(),
+  setup: () => tmpl,
+});
+
+// element<T>() is constrained at the call itself, not only in the rootNode slot
+// @ts-expect-error string is not a native element type
+const _NegElementOutsideRootNode = element<string>();
+// @ts-expect-error RootNode is not a native element type
+const _NegElementRootNodeOutsideRootNode = element<RootNode>();
 
 const _NegRootNodeInSetup = component({
   rootNode: element<HTMLElement>(),
