@@ -242,6 +242,12 @@ are TypeScript's, handled by the TypeScript parser.
 These parameterized rules are reused by native elements (§4), components (§5),
 directives (§7), and derivations (§9).
 
+Each rule starts with `name ∈ keys(B)`, so an unknown binding is reported by the
+rule that checks it: D011, or D027 for an inline `@fragment` (§3.4). A
+directive's `name={expr}` with an unknown name resolves to no fragment, so it is
+checked as an input and is D011 as well. Native elements resolve against the
+DOM instead (§4, D010).
+
 ### 3.1 Input Check
 
 ```
@@ -352,28 +358,7 @@ providers and derivations receive the plain Angular signal S. Angular's own
 `input.required<User>()` and `input<User>(d)` both erase to `InputSignal<User>`,
 which is why the DSL's `input` / `model` wrap their return types.
 
-### 3.6 Unknown Bindings Check
-
-```
-NO-UNKNOWN-BINDINGS(B, node)
-─────────────────────────────────────────────────
-∀ b ∈ binding lists carried by node:  b.name ∈ keys(B)   → D011
-
-  component element: attributes, inputs, models, outputs
-  directive:         inputs, models, outputs, fragments
-  derive:            inputs
-
-Native elements do not use this rule — they resolve against the DOM type
-system through the CHECK-NATIVE-* rules in §4 (→ D010).
-
-A component element's delivered `fragments` are excluded: an unmatched
-fragment there is D027 (§3.4, §10.2), the more specific code. Fragments
-delivered to a directive arrive by reference and have no such rule, so they
-stay under D011.
-─────────────────────────────────────────────────
-```
-
-### 3.7 Binding Identity Constraints
+### 3.6 Binding Identity Constraints
 
 ```
 NO-DUPLICATE-BINDINGS(node)
@@ -435,7 +420,7 @@ dynamic binding for the same base name on native elements.
 ─────────────────────────────────────────────────
 ```
 
-### 3.8 Ref Check
+### 3.7 Ref Check
 
 ```
 CHECK-REF(Γ, E, ref)
@@ -660,7 +645,6 @@ node.children = []         (nested content is lowered to the
 CHECK-REQUIRED(B, provided, "component")
 NO-DUPLICATE-BINDINGS(node)
 NO-STATIC-DYNAMIC-CLASH(node)
-NO-UNKNOWN-BINDINGS(B, node)
 ─────────────────────────────────────────────────────────────────
 Γ ⊢ <C ...> ✓
 ```
@@ -1015,7 +999,6 @@ UNIQUE:       D at most once per element in R_host  → D025
 ∀ model ∈ dir.models:       CHECK-MODEL(Γ, B_D, model)
 ∀ frag ∈ dir.fragments:     CHECK-DIRECTIVE-FRAGMENT(Γ, B_D, frag)
 CHECK-REQUIRED(B_D, provided, "directive")
-NO-UNKNOWN-BINDINGS(B_D, dir)
 NO-DUPLICATE-DIRECTIVE-BINDINGS(dir)
 
 if dir.ref:   CHECK-REF(Γ, E_D, dir.ref)
@@ -1180,7 +1163,6 @@ D : DerivationInstance<B_D, T>                     → D003 otherwise
 
 ∀ input ∈ node.inputs:  CHECK-INPUT(Γ, B_D, input)
 CHECK-REQUIRED(B_D, provided, "derivation")
-NO-UNKNOWN-BINDINGS(B_D, node)
 Any non-input binding form → D032
 
 Γ' = Γ ∪ { node.name : Signal<T> }

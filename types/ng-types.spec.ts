@@ -25,8 +25,6 @@ import {
   type DirectiveInstance,
   type DeclarationOf,
   type FragmentBinding,
-  type IntrinsicElementDescriptor,
-  type IntrinsicElementHost,
   type DiToken,
   type DiMultiToken,
   type Fragment,
@@ -37,7 +35,6 @@ import {
   type TemplateAST,
   type TemplateAstOf,
   type TemplateMarkup,
-  type __ValidateComponentBindings,
   component,
   derivation,
   directive,
@@ -152,28 +149,14 @@ const _acceptsStringSource: Fragment<(value: string) => void> = acceptsStringsOr
 // ────────────────────────────────────────────────────────────────
 
 interface TestIntrinsicElements {
-  div: IntrinsicElementDescriptor<HTMLDivElement>;
-  input: IntrinsicElementDescriptor<HTMLInputElement>;
-  button: IntrinsicElementDescriptor<HTMLButtonElement>;
-  svg: IntrinsicElementDescriptor<SVGSVGElement>;
-  circle: IntrinsicElementDescriptor<SVGCircleElement>;
+  div: HTMLDivElement;
+  input: HTMLInputElement;
+  button: HTMLButtonElement;
+  svg: SVGSVGElement;
+  circle: SVGCircleElement;
 }
 
-type TestHost<K extends keyof TestIntrinsicElements> =
-  IntrinsicElementHost<TestIntrinsicElements[K]>;
-
-type _IntrinsicButtonHost = Assert<
-  IsEqual<TestHost<'button'>, HTMLButtonElement>
->;
-type _IntrinsicInputHost = Assert<
-  IsEqual<TestHost<'input'>, HTMLInputElement>
->;
-type _IntrinsicSvgHost = Assert<
-  IsEqual<TestHost<'svg'>, SVGSVGElement>
->;
-type _IntrinsicCircleHost = Assert<
-  IsEqual<TestHost<'circle'>, SVGCircleElement>
->;
+type TestHost<K extends keyof TestIntrinsicElements> = TestIntrinsicElements[K];
 
 // @ts-expect-error an input intrinsic host is not a button host
 const _negIntrinsicInputIsNotButton: HTMLButtonElement =
@@ -1294,18 +1277,6 @@ const SvgRootNoBindings = component({
   setup: () => tmpl,
 });
 
-const DefaultRootNoBindings = component({
-  // @ts-expect-error RootNode is not a declarable root (only the omitted default)
-  rootNode: element<RootNode>(),
-  setup: () => tmpl,
-});
-
-const UnionRootNoBindings = component({
-  // @ts-expect-error a RootNode-containing union is not a declarable root
-  rootNode: element<HTMLElement | RootNode>(),
-  setup: () => tmpl,
-});
-
 const PlainNoBindings = component({
   setup: () => tmpl,
 });
@@ -2268,37 +2239,5 @@ type _GenericLabelResult = Assert<
       ? R
       : never,
     string
-  >
->;
-
-// ────────────────────────────────────────────────────────────────
-// 19. DIAGNOSTIC CONTRACTS — reserved names
-//
-// Keep these checks at the end: they validate the shape of type-level
-// diagnostics, not core API behavior.
-// ────────────────────────────────────────────────────────────────
-
-type _ReservedChildrenDiag = __ValidateComponentBindings<{
-  children: InputSignal<string>;
-}>;
-type _ReservedChildrenMsg = Assert<
-  IsEqual<
-    _ReservedChildrenDiag['children'],
-    never
-  >
->;
-
-type _ReservedOk = __ValidateComponentBindings<{
-  children: OptionalFragmentBinding<() => void>;
-}>;
-type _ReservedOkCheck = Assert<IsEqual<_ReservedOk['children'], OptionalFragmentBinding<() => void>>>;
-
-type _ReservedRefDiag = __ValidateComponentBindings<{
-  ref: InputSignal<string>;
-}>;
-type _ReservedRefMsg = Assert<
-  IsEqual<
-    _ReservedRefDiag['ref'],
-    never
   >
 >;
