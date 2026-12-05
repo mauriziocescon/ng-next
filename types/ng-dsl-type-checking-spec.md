@@ -255,10 +255,18 @@ CHECK-INPUT(Γ, B, input)
 ─────────────────────────────────────────────────
 input.name ∈ keys(B)                                  → D011 if absent
 BindingKind<B[input.name]> ∈ {input, model}           → D014 otherwise
-B[input.name] : InputSignal<T>
-Γ ⊢ input.value : U    U ⊑ T                          → D017 on mismatch
+B[input.name] : InputSignalWithTransform<T, W>
+Γ ⊢ input.value : U    U ⊑ W                          → D017 on mismatch
 ─────────────────────────────────────────────────
 ```
+
+A bound value is checked against the input's write type W; setup reads
+the read type T. They differ only under a transform:
+`input(0, { transform: (s: string) => Number(s) })` is
+`InputSignalWithTransform<number, string>`, so a consumer supplies a
+string and setup reads a number. Without a transform,
+`InputSignal<T>` = `InputSignalWithTransform<T, T>`, so W = T. A model
+has no transform: one-way binding checks against its T.
 
 ### 3.2 Model Check
 
@@ -662,9 +670,9 @@ Component-specific rule:
 CHECK-COMP-TEXT-INPUT
 ─────────────────────────────────────────────────
 attr.name ∈ keys(B)                                    → D011 if absent
-B[attr.name] : InputSignal<T>                          → D014 on wrong kind
+B[attr.name] : InputSignalWithTransform<T, W>          → D014 on wrong kind
 attr.value is string literal V    V : literal type
-V ⊑ T                                                  → D017 on mismatch
+V ⊑ W                                                  → D017 on mismatch
 ─────────────────────────────────────────────────
 ```
 
@@ -1372,7 +1380,9 @@ parameter object and the return type:
 
   where B, H = the bindings and host type of DeclarationOf<typeof D<T₁, ...>>
 
-  UseSite<input<V>>        = V                  (once: alike)
+  UseSite<input<T, W>>     = W                  (the write type, W = T
+                                                 without a transform;
+                                                 once: alike)
   UseSite<model<V>>        = WritableSignal<V>  (model:) or V (one-way)
   UseSite<output<V>>       = (value: V) => void (on: handler)
   UseSite<fragment<F>>     = F                  (inline @fragment: its

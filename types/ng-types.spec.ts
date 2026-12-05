@@ -2104,12 +2104,15 @@ const _injectedId: string = _injectedSelect.first().id;
 
 // Use-site inference: simulated type constructor
 // Mirrors §12 UseSite: a model is bound two-way (model:, a WritableSignal)
-// or one-way (a plain value).
+// or one-way (a plain value). An input is supplied at its write type W, which
+// differs from the read type under a transform: InputSignal<T> is
+// InputSignalWithTransform<T, T>, so matching InputSignal<infer T> would
+// infer never for input(0, { transform: (s: string) => Number(s) }).
 type UseSiteValue<V> =
   V extends ModelSignal<infer T>
     ? WritableSignal<T> | T
-    : V extends InputSignal<infer T>
-      ? T
+    : V extends InputSignalWithTransform<any, infer W>
+      ? W
       : V extends OutputEmitterRef<infer T>
         ? (value: T) => void
         : V extends FragmentBinding<infer F>
@@ -2120,6 +2123,18 @@ type UseSiteBindings<C> =
   DeclarationOf<C> extends ComponentInstance<infer B, any, any, any>
     ? { [K in keyof B]?: UseSiteValue<B[K]> }
     : never;
+
+// A transformed input is supplied at its write type; setup reads the
+// transformed type (InferredAllKinds: parsed reads number)
+type _TransformedInputWritesString = Assert<
+  IsEqual<UseSiteBindings<typeof InferredAllKinds>['parsed'], string | undefined>
+>;
+type _PlainInputWritesItsType = Assert<
+  IsEqual<UseSiteBindings<typeof InferredAllKinds>['count'], number | undefined>
+>;
+type _UnknownTransformWritesUnknown = Assert<
+  IsEqual<UseSiteValue<typeof _unknownTransform>, unknown>
+>;
 
 // <GenericSelect ...> : what the template type checker would generate,
 // with the type parameter list copied from the factory
