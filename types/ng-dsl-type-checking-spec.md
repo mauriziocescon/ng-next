@@ -1329,8 +1329,9 @@ collide with a binding named `host`.
 The checker checks one call per use site, with every binding the node provides —
 static attributes, inputs, models, outputs, inline and implicit
 fragments — as a single object argument. T is inferred by TypeScript
-call inference over all arguments together; a parameter no binding
-mentions takes its default, then its constraint. The instantiated
+call inference over all arguments together; a parameter that neither
+the host nor any binding determines takes its default, then its
+constraint. The instantiated
 declaration replaces D in the judgment that requested it (§5, §7, §9).
 
 Errors are the call's TypeScript diagnostics, mapped to the binding they
