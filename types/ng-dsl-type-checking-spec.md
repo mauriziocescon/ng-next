@@ -312,14 +312,22 @@ required(k) is a property of how k was declared, not of its type:
 
 ∀ k ∈ keys(B) where required(k):
   BindingKind<B[k]> = input     → k ∈ provided_inputs
-  BindingKind<B[k]> = model     → k ∈ provided_models
+  BindingKind<B[k]> = model     → k ∈ provided_inputs ∪ provided_models
   BindingKind<B[k]> = fragment  → k ∈ provided_fragments
+
+  provided_inputs     one-way entries: static attributes and `name={expr}`
+                      inputs (with or without once:) whose binding is an
+                      input or a model
+  provided_models     two-way entries: `model:name={expr}`
+  provided_fragments  every delivery mechanism of §10.2 (fragment props,
+                      inline @fragment, implicit children)
 
 Violation → D015 (component), D016 (directive), D031 (derivation)
 ─────────────────────────────────────────────────
 ```
 
-`provided_fragments` includes all delivery mechanisms defined in §10.2.
+A required model is satisfied by either form: binding it one-way is legal
+(§5), and only drops the writeback.
 
 Every binding declaration carries required-ness in its type, so a checker
 reads `required(k)` from `B` — including across package boundaries:
@@ -1549,6 +1557,13 @@ const AlsoBad = component({
 
 // D015 — missing required component binding
 <Card><p>Body</p></Card> // ❌ D015: required 'title' missing
+
+// Permitted: a required model is provided by either form (§3.5), given
+// bindings: { value: model.required<string>() }
+<Field model:value={text} />  // ✅ two-way
+<Field value={text()} />      // ✅ one-way — not a missing binding
+<Field value="fixed" />       // ✅ static attribute, one-way
+<Field />                     // ❌ D015: required 'value' missing
 
 // D016 — missing required directive input
 <button use:tooltip()>Save</button> // ❌ D016: 'message' required
