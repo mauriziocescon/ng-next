@@ -508,6 +508,37 @@ const _validSignature: ComponentBindingValue = fragment<(item: Item, index: numb
 // @ts-expect-error Fragment<F> takes a signature, not a payload type
 declare const _payloadSource: Fragment<Item>;
 
+// A fragment binding has no default: fragment() / fragment.required() take
+// no arguments. An optional fragment's fallback is written in the receiving
+// template (@if (children(); as c) { ... } @else { ... }).
+// @ts-expect-error no default fragment
+const _defaultFragment = fragment<() => void>(() => {});
+// @ts-expect-error no default fragment, even when it returns markup
+const _defaultFragmentMarkup = fragment<() => void>(() => tmpl);
+// @ts-expect-error no default fragment source either
+const _defaultFragmentSource = fragment<() => void>(voidFragmentSource);
+// @ts-expect-error required fragments take no default
+const _defaultRequiredFragment = fragment.required<(item: Item) => void>(() => {});
+// @ts-expect-error not even undefined
+const _defaultUndefinedFragment = fragment<() => void>(undefined);
+
+const _NegDefaultChildren = component({
+  bindings: {
+    // @ts-expect-error no default inside a bindings record either
+    children: fragment<() => void>(() => {}),
+  },
+  setup: () => tmpl,
+});
+
+const _negDefaultDirectiveFragment = directive({
+  host: ref<HTMLElement>(),
+  bindings: {
+    // @ts-expect-error directive fragment bindings take no default
+    content: fragment.required<() => void>(voidFragmentSource),
+  },
+  setup: () => {},
+});
+
 const InputDefaults = component({
   bindings: {
     req: input.required<string>(),
