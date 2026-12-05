@@ -748,8 +748,6 @@ type StrictInjectionToken =
   | InjectionToken<any>
   | AbstractCtor<any>;
 
-// Distributes over T first, so a union of tokens maps member by member
-// (DeclarationOf<T> is not a naked type parameter).
 type InjectResult<T> = T extends unknown
   ? T extends AnyComponent | AnyDirective
     ? ExposedValue<T>
