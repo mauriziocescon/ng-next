@@ -925,6 +925,18 @@ const _optionalExposeRef = ref<typeof OptionalExpose>();
 const _optionalExposeRead: OptionalExposeApi | undefined = _optionalExposeRef();
 const _optionalExposeInject: OptionalExposeApi = inject(OptionalExpose);
 
+// A required expose that may be undefined keeps undefined
+declare const maybeExposeApi: OptionalExposeApi | undefined;
+const MaybeExpose = component({
+  setup: () => ({ template: tmpl, expose: maybeExposeApi }),
+});
+type _MaybeExposeKeepsUndefined = Assert<
+  IsEqual<ExposeOfTest<typeof MaybeExpose>, OptionalExposeApi | undefined>
+>;
+const _maybeExposeInject = inject(MaybeExpose);
+// @ts-expect-error the injected expose may be undefined
+_maybeExposeInject.text;
+
 const TemplateOnly = component({ setup: () => ({ template: tmpl }) });
 type _TemplateOnlyIsVoid = Assert<
   IsEqual<ExposeOfTest<typeof TemplateOnly>, void>

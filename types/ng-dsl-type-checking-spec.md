@@ -450,7 +450,7 @@ The check is assignability, not equality: `Ref` is read-only, so a ref
 declared with a broader type safely receives a narrower value —
 `<div ref={el}>` accepts `el = ref<HTMLElement>()` as well as
 `ref<HTMLDivElement>()`. Mode comes from the declared type, so
-`ref<unknown>()` is a single ref and `refMany<HTMLElement>()` a list.
+a variable typed `Ref<unknown>` is a single ref and `refMany<HTMLElement>()` a list.
 
 For native elements, `E = H` (the host element type).
 For components, `E = E(C)` (the expose type).
