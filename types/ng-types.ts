@@ -210,10 +210,10 @@ export interface Ref<T> extends Signal<T> {
 // ────────────────────────────────────────────────────────────────
 // 4. BINDING SURFACES
 //
-// One union of every binding value, aliased per surface. The surfaces are
-// not structurally layered: each declares the same constraint and narrows it
-// with a mapped validator instead, because the narrowing has to name the
-// offending key (mapping it to `never`) rather than reject the whole record.
+// One constraint per surface, each narrowed further by a mapped validator
+// that names the offending key (mapping it to `never`). Components and
+// directives accept every binding kind; derivations accept inputs only, and
+// their validator additionally rejects models (ModelSignal ⊑ InputSignal).
 // - Component: ValidateComponentBindings — reserves `children` / `ref`
 // - Directive: ValidateDirectiveBindings — identity mapping (all four kinds
 //   allowed, no reserved names); keeps untyped primitives from inferring `any`
@@ -233,7 +233,9 @@ type AnyBindingValue =
 
 export type DirectiveBindingValue = AnyBindingValue;
 export type ComponentBindingValue = AnyBindingValue;
-export type DerivationBindingValue = AnyBindingValue;
+// Inputs only. InputSignal also covers ModelSignal (a subtype), so the
+// derivation validator still rejects models by key.
+export type DerivationBindingValue = InputSignal<any>;
 
 // ────────────────────────────────────────────────────────────────
 // 5. INSTANCE TYPES & SHARED HELPERS
@@ -396,8 +398,9 @@ export type __ValidateComponentBindings<
 //
 // Type resolution rules:
 //   - Native element (ref<H>()): the template compiler checks
-//     ref={x} against the tag's IntrinsicElements entry, so
-//     <div ref={el}> is valid only if el is Ref<HTMLDivElement>.
+//     ref={x} against the tag's IntrinsicElements entry by
+//     assignability: <div ref={el}> accepts Ref<HTMLDivElement> and
+//     any broader element ref (Ref<HTMLElement>), never a narrower one.
 //   - Component (ref<typeof Comp>()): resolves to
 //     Signal<expose | undefined>, where expose is inferred from the
 //     component's setup return. typeof is required because const
@@ -746,8 +749,8 @@ export namespace injectionToken {
 // rejected.
 //
 // Result mapping:
-//   inject(Component) → component expose type
-//   inject(Directive) → directive expose type
+//   inject(Component) → component expose type (undefined without expose)
+//   inject(Directive) → directive expose type (undefined without expose)
 //   (generic declarations read at their constraints, §13)
 //   inject(DiToken)   → contract Injects type
 //   inject(Class)     → class instance
@@ -766,13 +769,16 @@ type StrictInjectionToken =
   | InjectionToken<any>
   | AbstractCtor<any>;
 
+// A declaration without expose injects as undefined, as ref() reads it.
+type InjectedExpose<E> = [E] extends [void] ? undefined : E;
+
 // Distributes over T first, so a union of tokens maps member by member
 // (DeclarationOf<T> is not a naked type parameter).
 type InjectResult<T> = T extends unknown
   ? DeclarationOf<T> extends ComponentInstance<any, infer E, any, any>
-    ? E
+    ? InjectedExpose<E>
     : DeclarationOf<T> extends DirectiveInstance<any, any, infer E>
-      ? E
+      ? InjectedExpose<E>
       : T extends DiTokenContract<infer V, any>
         ? V
         : T extends InjectionToken<infer V>

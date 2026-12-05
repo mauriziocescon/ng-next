@@ -1650,7 +1650,13 @@ const _negMultiAutoProvidedTrue = injectionToken.multi({
 
 const _injectedChild: { text: Signal<string> } = inject(Child);
 
-const _injectedNoExpose: void = inject(NoExpose);
+// Without expose, inject reads as undefined — the same as ref<typeof NoExpose>()
+const _injectedNoExpose = inject(NoExpose);
+type _InjectedNoExpose = Assert<IsEqual<typeof _injectedNoExpose, undefined>>;
+const _injectedNoExposeDirective = inject(ripple);
+type _InjectedNoExposeDirective = Assert<IsEqual<typeof _injectedNoExposeDirective, undefined>>;
+const _optionalNoExpose = inject(NoExpose, { optional: true });
+type _OptionalNoExpose = Assert<IsEqual<typeof _optionalNoExpose, undefined | null>>;
 
 const _injectedTooltip: { toggle: () => void } = inject(tooltip);
 
@@ -1871,6 +1877,20 @@ const _NegDerivationBindingValueStillValidated = derivation({
   setup: () => computed(() => 1),
 });
 
+// DerivationBindingValue means inputs only: satisfies itself rejects
+// outputs and fragments (models still need the derivation validator above)
+const _derivationSurfaceInputs = {
+  qty: input.required<number>(),
+} satisfies Record<string, DerivationBindingValue>;
+const _derivationSurfaceOutput = {
+  // @ts-expect-error an output is not a derivation binding value
+  changed: output<number>(),
+} satisfies Record<string, DerivationBindingValue>;
+const _derivationSurfaceFragment = {
+  // @ts-expect-error a fragment is not a derivation binding value
+  content: fragment<() => void>(),
+} satisfies Record<string, DerivationBindingValue>;
+
 interface Toggleable {
   toggle: () => void;
   isOpen: Signal<boolean>;
@@ -2081,9 +2101,11 @@ const _injectedSelect = inject(GenericSelect);
 const _injectedId: string = _injectedSelect.first().id;
 
 // Use-site inference: simulated type constructor
+// Mirrors §12 UseSite: a model is bound two-way (model:, a WritableSignal)
+// or one-way (a plain value).
 type UseSiteValue<V> =
   V extends ModelSignal<infer T>
-    ? WritableSignal<T>
+    ? WritableSignal<T> | T
     : V extends InputSignal<infer T>
       ? T
       : V extends OutputEmitterRef<infer T>
@@ -2115,6 +2137,25 @@ const _inferred = genericSelectCtor({
   change: (u) => u.name,
 });
 type _InferredIsUser = Assert<IsEqual<typeof _inferred, User>>;
+
+// <GenericSelect items={users} selected={users[0]} label={(u) => u.name} />
+// — the model bound one-way contributes to inference as a plain value
+const _inferredOneWay = genericSelectCtor({
+  items: users,
+  selected: users[0],
+  label: (u) => u.name,
+});
+type _InferredOneWayIsUser = Assert<IsEqual<typeof _inferredOneWay, User>>;
+
+// a one-way model value alone is enough to infer T
+const _fromOneWayModel = genericSelectCtor({ selected: users[0] });
+type _FromOneWayModelIsUser = Assert<IsEqual<typeof _fromOneWayModel, User>>;
+
+genericSelectCtor({
+  items: users,
+  // @ts-expect-error a one-way model value must still match T
+  selected: 42,
+});
 
 // @fragment option(item: User) { ... } contributes to inference as well
 const _fromFragment = genericSelectCtor({ option: (_item: User) => {} });

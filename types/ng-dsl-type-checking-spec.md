@@ -247,8 +247,9 @@ directives (§7), and derivations (§9).
 ```
 CHECK-INPUT(Γ, B, input)
 ─────────────────────────────────────────────────
-input.name ∈ keys(B)
-B[input.name] : InputSignal<T>                        → D011 if absent
+input.name ∈ keys(B)                                  → D011 if absent
+BindingKind<B[input.name]> ∈ {input, model}           → D014 otherwise
+B[input.name] : InputSignal<T>
 Γ ⊢ input.value : U    U ⊑ T                          → D017 on mismatch
 ─────────────────────────────────────────────────
 ```
@@ -258,8 +259,9 @@ B[input.name] : InputSignal<T>                        → D011 if absent
 ```
 CHECK-MODEL(Γ, B, model)
 ─────────────────────────────────────────────────
-model.name ∈ keys(B)
-B[model.name] : ModelSignal<T>                        → D011 if absent
+model.name ∈ keys(B)                                  → D011 if absent
+BindingKind<B[model.name]> = model                    → D014 otherwise
+B[model.name] : ModelSignal<T>
 Γ ⊢ model.value : WritableSignal<T>                   → D018 if not writable
 ─────────────────────────────────────────────────
 ```
@@ -269,8 +271,9 @@ B[model.name] : ModelSignal<T>                        → D011 if absent
 ```
 CHECK-OUTPUT(Γ, B, output)
 ─────────────────────────────────────────────────
-output.name ∈ keys(B)
-B[output.name] : OutputEmitterRef<T>                  → D011 if absent
+output.name ∈ keys(B)                                 → D011 if absent
+BindingKind<B[output.name]> = output                  → D014 otherwise
+B[output.name] : OutputEmitterRef<T>
 Γ ⊢ output.handler : U
 U ⊑ ((e: T) → void)                                   → D017 on mismatch
        (arity-safe: () → void is assignable)
@@ -282,13 +285,21 @@ U ⊑ ((e: T) → void)                                   → D017 on mismatch
 ```
 CHECK-FRAGMENT(Γ, B, frag)
 ─────────────────────────────────────────────────
-frag.name ∈ keys(B)
-B[frag.name] : FragmentBinding<F>                          → D027 if absent
-frag.parameters match FragmentArgs<F> positionally         → D026
+frag.name ∈ keys(B)                                        → D027 if absent
+BindingKind<B[frag.name]> = fragment                       → D014 otherwise
+B[frag.name] : FragmentBinding<F>
+frag.parameters = (p₁: T₁, ..., pₘ: Tₘ)
+Fragment<(p₁: T₁, ..., pₘ: Tₘ) => void> ⊑ Fragment<F>      → D026
 Γ' = Γ ∪ { paramᵢ.name : Tᵢ }
 CHECK-NODES(Γ', frag.children)
 ─────────────────────────────────────────────────
 ```
+
+Delivery is assignability — the same rule as a fragment prop (§10.2), so a
+fragment is accepted or rejected identically whichever way it is delivered.
+With `FragmentArgs<F> = [A₁, ..., Aₙ]` that means m ≤ n and Aᵢ ⊑ Tᵢ: a
+fragment may ignore trailing arguments, and each parameter it declares must
+accept what the receiver passes in that position.
 
 This is the **inline** delivery form — a `@fragment` declared as a direct
 child of a component element (§10.2). A `@fragment` anywhere else declares a
@@ -429,12 +440,24 @@ dynamic binding for the same base name on native elements.
 ```
 CHECK-REF(Γ, E, ref)
 ─────────────────────────────────────────────────
-ref.target.name = x
-if E = void:  x : Ref<undefined> ∈ Γ  ∨  x : Ref<[]> ∈ Γ
-else:         x : Ref<E | undefined> ∈ Γ  ∨  x : Ref<E[]> ∈ Γ
-Violation → D030
+ref.target.name = x       x : Ref<X> ∈ Γ                → D030 otherwise
+
+mode:  many    if X ⊑ readonly unknown[]   (a refMany() target)
+       single  otherwise                    (a ref() target)
+
+produced value:
+  single:  P = undefined          if E = void,  E | undefined   otherwise
+  many:    P = []                 if E = void,  E[]             otherwise
+
+P ⊑ X                                                    → D030
 ─────────────────────────────────────────────────
 ```
+
+The check is assignability, not equality: `Ref` is read-only, so a ref
+declared with a broader type safely receives a narrower value —
+`<div ref={el}>` accepts `el = ref<HTMLElement>()` as well as
+`ref<HTMLDivElement>()`. Mode comes from the declared type, so
+`ref<unknown>()` is a single ref and `refMany<HTMLElement>()` a list.
 
 For native elements, `E = H` (the host element type).
 For components, `E = E(C)` (the expose type).
@@ -523,9 +546,11 @@ input.once = false                                     → D020 otherwise
 
 CHECK-NATIVE-OUTPUT
 ─────────────────────────────────────────────────
-output.name ∈ Events(H)    Events(H)[output.name] = Event<T>
+output.name ∈ Events(H)                                → D010 if absent
+Ev = Events(H)[output.name]   (the DOM event type: MouseEvent for click,
+                               InputEvent for input, Event otherwise)
 Γ ⊢ output.handler : U
-U ⊑ ((e: T) → void)    (same arity-safe rule as §3.3)
+U ⊑ ((e: Ev) → void)    (same arity-safe rule as §3.3)  → D017 on mismatch
 
 
 CHECK-NATIVE-MODEL
@@ -533,8 +558,13 @@ CHECK-NATIVE-MODEL
 tag ∈ {"input", "select", "textarea"}                  → D019 otherwise
 model.name ∈ ModelableProps(H)                         → D010 if absent
 ModelableProps(H)[model.name] = T
-Γ ⊢ model.value : WritableSignal<T>
+Γ ⊢ model.value : WritableSignal<T>                    → D018 if not writable
 ```
+
+`Props(H)`, `Attrs(H)` and `Events(H)` are the property, attribute and
+event maps of the intrinsic host type: Angular's `IntrinsicElements` entry
+for the tag, with `Events(H)` following the DOM `*EventMap` interfaces
+(`HTMLElementEventMap`, `SVGElementEventMap`, ...).
 
 ### 4.1 class: and style: Typing
 
@@ -838,7 +868,7 @@ compiler.
 The return type carries no meaning — invoking a source yields opaque
 TemplateMarkup (§10.1) — and is fixed to `void` so there is one way to
 write it. Parameter names are documentation: they reach the callable
-signature and the generated contract, but D026 matches arguments
+signature and the generated contract, but D026 compares parameter lists
 positionally — an inline @fragment's parameter names need not equal the
 binding's.
 ─────────────────────────────────────────────────────────────────
@@ -1253,6 +1283,8 @@ B[prop.name] : OptionalFragmentBinding<F>
 element, delivered to the matching binding and checked by CHECK-FRAGMENT
 (§3.4).
 - Parent must have binding `name: FragmentBinding<F>` → D027
+- Its parameter list must be assignable to `F`, exactly as for a fragment
+  prop: fewer parameters are allowed → D026
 - The same name must not also arrive as a fragment prop → D012
 - No duplicate inline fragment with the same name → D028
 
@@ -1276,7 +1308,8 @@ RENDER
 
 if expr is a fragment invocation f(a₁, ..., aₙ)  (incl. f?.(...)):
   Γ ⊢ f : Fragment<F> | undefined
-  (a₁, ..., aₙ) match FragmentArgs<F> positionally         → D026
+  (a₁, ..., aₙ) are the arguments of a call to F: exactly n,
+    each Γ ⊢ aᵢ : Uᵢ with Uᵢ ⊑ Aᵢ (FragmentArgs<F>)         → D026
 
 Optional: if options.injector present:
   Γ ⊢ options.injector : Injector | null | undefined
@@ -1288,8 +1321,10 @@ An `undefined` expression clears the outlet. Optional fragments use
 `@render(optionalFragment()?.())`.
 
 D026 is a template-side code only. It is the invocation half of the fragment
-contract; §3.4 is the declaration half (an inline `@fragment`'s parameter list),
-both comparing a positional list to the same `FragmentArgs<F>`.
+contract; §3.4 is the declaration half (an inline `@fragment`'s parameter list).
+They differ in arity on purpose: a call must supply every argument (fragment
+signatures have no optional or rest parameters, §5.1), while a delivered
+fragment may declare fewer parameters and ignore the rest.
 
 **Injector resolution.** Fragment views retain declaration-site DI ancestry,
 including native-node providers, wherever rendered. A non-null `options.injector`
@@ -1398,7 +1433,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
 | D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup`, `{ template }` or `{ template, expose }` (extra keys included), or a directive setup returns a `PromiseLike` (e.g. `async`) | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
-| D010 | Binding: Existence | Unknown attribute/property on native element | Error |
+| D010 | Binding: Existence | Unknown attribute, property or event on native element | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
 | D012 | Binding: Existence | Duplicate binding identity (including duplicate refs or fragments) | Error |
 | D013 | Binding: Existence | Static attribute + dynamic binding clash (same name) | Error |
@@ -1406,7 +1441,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D015 | Binding: Required | Missing required component input/model/fragment | Error |
 | D016 | Binding: Required | Missing required directive input/model/fragment | Error |
 | D017 | Binding: Types | Type mismatch (expression not assignable to binding type; mapped TS diagnostic, §2) | Error |
-| D018 | Binding: Types | `model:` bound to non-writable signal | Error |
+| D018 | Binding: Types | `model:` bound to non-writable signal (component or native element) | Error |
 | D019 | Binding: Types | `model:` on non-modelable native element | Error |
 | D020 | Binding: Modifiers | `once:` on a non-input target (`model:`, `on:`, native element property, fragment prop) | Error |
 | D021 | Binding: Modifiers | `once:prop` + `prop` duplicate on same element | Error |
@@ -1414,7 +1449,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D023 | Binding: Scope | `class:` or `style:` on component element | Error |
 | D024 | Directives | Directive host incompatible with the element or the component's root type, including a DOM-element directive on a component with the default (RootNode) root | Error |
 | D025 | Directives | Same directive applied twice to same resolved host element | Error |
-| D026 | Fragments | Fragment argument/parameter list does not match `FragmentArgs<F>` — at a `@render` invocation (§10.3) or an inline `@fragment` declaration (§3.4) | Error |
+| D026 | Fragments | `@render` invocation arguments do not match `FragmentArgs<F>` (§10.3), or an inline `@fragment`'s parameter list is not assignable to the receiving binding (§3.4) | Error |
 | D027 | Fragments | Fragment delivered to a component element has no matching parent binding | Error |
 | D028 | Fragments | Duplicate inline fragment name under same parent | Error |
 | D029 | Fragments | Inline `@fragment` declaration inside directive `use:` binding | Error |
@@ -1566,6 +1601,11 @@ const AlsoBad = component({
 
 // D010 — unknown native property
 <div colour="red">Hello</div> // ❌ D010
+<div on:clik={handler}>Hello</div> // ❌ D010: unknown event
+
+// D017 — native event handler type mismatch
+<button on:click={(e: KeyboardEvent) => {}}>X</button> // ❌ D017: click is a MouseEvent
+<button on:click={() => {}}>X</button>                 // ✅ arity-safe
 
 // D011 — unknown component binding
 <UserDetail user={u()} role="admin" /> // ❌ D011: 'role' not in bindings
@@ -1585,6 +1625,10 @@ const AlsoBad = component({
 // D014 — binding bound with the syntax of a different kind
 <UserDetail user={u()} makeAdmin={handler} />  // ❌ D014: makeAdmin is an
                                                //    output(); use on:makeAdmin
+<UserDetail on:user={handler} />               // ❌ D014: user is an input
+<UserDetail model:user={u} />                  // ❌ D014: user is an input, not a model()
+<button use:tooltip(on:message={handler})>X</button> // ❌ D014: on directives too
+<UserDetail on:role={handler} />               // ❌ D011: no binding named role
 // Permitted: a model() may be bound one-way — ModelSignal ⊑ InputSignal, and
 // the writeback half is simply not requested (§5)
 <UserDetail user={u()} email={'a@b.c'} />      // ✅
@@ -1670,10 +1714,17 @@ const Button = component({
 @render(row()(label, 0))    // ✅
 
 // D026 — the same code on the declaration side (§3.4): an inline @fragment's
-// parameter list must match the parent binding it is delivered to
+// parameter list must be assignable to the parent binding it is delivered to.
+// Given List declares row: fragment.required<(item: Item, index: number) => void>()
 <List>
-  @fragment row(i: Item) { <span>{i.name}</span> }  // ❌ D026 if List declares
-</List>                                             //    row: fragment.required<(item: Item, index: number) => void>()
+  @fragment row(i: Item, n: number, extra: string) { ... } // ❌ D026: 3 parameters, receiver passes 2
+</List>
+<List>
+  @fragment row(i: User) { ... }                           // ❌ D026: Item ⋢ User
+</List>
+<List>
+  @fragment row(i: Item) { <span>{i.name}</span> }         // ✅ ignores the index, as row={src} would
+</List>
 
 // D027 — no matching parent fragment binding
 <Card title={'X'}>@fragment footer() { <p>X</p> }</Card> // ❌ D027
@@ -1694,6 +1745,12 @@ const Button = component({
 // D030 — ref type incompatible
 const child = ref<HTMLDivElement>();
 <Child ref={child} /> // ❌ D030: expects Ref<{ value: Signal<number> } | undefined>
+
+// D030 — assignability, not equality: a broader ref is fine, a narrower one is not
+const anyEl = ref<HTMLElement>();
+const button = ref<HTMLButtonElement>();
+<div ref={anyEl}>X</div>      // ✅ HTMLDivElement ⊑ HTMLElement
+<div ref={button}>X</div>     // ❌ D030: HTMLDivElement ⋢ HTMLButtonElement
 
 // D031 — missing required derivation input
 @derive total = price(); // ❌ D031: 'item' required
