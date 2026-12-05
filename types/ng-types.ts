@@ -142,6 +142,18 @@ export interface InputFunction {
     initialValue: T,
     opts: InputOptionsWithTransform<T, TransformT>,
   ): BindingDecl<InputSignalWithTransform<T, TransformT>, false>;
+  <T, TransformT>(
+    initialValue: undefined,
+    opts: InputOptionsWithTransform<T | undefined, TransformT>,
+  ): BindingDecl<InputSignalWithTransform<T | undefined, TransformT>, false>;
+  <T>(
+    initialValue: T,
+    opts: InputOptionsWithTransform<T, unknown>,
+  ): BindingDecl<InputSignalWithTransform<T, unknown>, false>;
+  <T>(
+    initialValue: undefined,
+    opts: InputOptionsWithTransform<T | undefined, unknown>,
+  ): BindingDecl<InputSignalWithTransform<T | undefined, unknown>, false>;
   required: {
     <T>(opts?: InputOptionsWithoutTransform<T>): BindingDecl<InputSignal<T>, true>;
     <T, TransformT>(
