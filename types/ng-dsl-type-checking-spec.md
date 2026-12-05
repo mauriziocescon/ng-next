@@ -1064,6 +1064,9 @@ setup: (bindings, { host }) => E    where E ⋢ PromiseLike<any>
 setup runs synchronously inside the directive's injection context; an
 async setup (or any setup returning a PromiseLike) would resume outside
 it and expose a Promise → D008
+Inside generic(...), a setup returning a type parameter T is checked
+through T's constraint: <T extends string> passes, an unconstrained T
+(which may be a Promise) → D008
 ─────────────────────────────────────────────────────────────────
 ```
 

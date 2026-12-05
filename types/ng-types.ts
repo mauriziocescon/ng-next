@@ -497,10 +497,22 @@ type SetupTemplateOf<S> = S extends TemplateMarkup
     ? M
     : never;
 
-type SyncDirectiveSetupReturn<E> =
-  E extends PromiseLike<any>
-    ? SetupReturnError<'directive setup must be synchronous: an async setup leaves the injection context'>
-    : E;
+// Every value except a thenable. A constraint rather than a conditional on E:
+// a conditional stays deferred for a type parameter return (setup returning a
+// T from generic(<T extends string>() => ...)), while a constraint is checked
+// through T's own constraint. An unconstrained T is rejected: it may be a Promise.
+// `object & { then?: never }` instead of `{ then?: never }` avoids the weak type
+// check, which would reject any object without a `then` key.
+type SyncDirectiveSetupReturn =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | null
+  | undefined
+  | void
+  | (object & { readonly then?: never });
 
 // With bindings
 export function component<
@@ -554,26 +566,29 @@ export function component(config: any): any {
 export function directive<
   H extends DirectiveHostType,
   B extends Record<string, DirectiveBindingValue>,
-  E = void,
+  E extends SyncDirectiveSetupReturn = void,
 >(config: {
   host: Ref<H | undefined>;
   bindings: B & ValidateDirectiveBindings<B>;
   setup: (
     bindings: SetupBindings<B>,
     context: { host: Ref<H | undefined> },
-  ) => SyncDirectiveSetupReturn<E>;
+  ) => E;
   providers?: (inputs: InputsOnly<B>) => Provider[];
 }): DirectiveInstance<H, B, E>;
 
 // No bindings
-export function directive<H extends DirectiveHostType, E = void>(config: {
+export function directive<
+  H extends DirectiveHostType,
+  E extends SyncDirectiveSetupReturn = void,
+>(config: {
   host: Ref<H | undefined>;
   bindings?: never;
   providers?: () => Provider[];
   setup: (
     bindings: {},
     context: { host: Ref<H | undefined> },
-  ) => SyncDirectiveSetupReturn<E>;
+  ) => E;
 }): DirectiveInstance<H, {}, E>;
 
 export function directive(config: any): any {

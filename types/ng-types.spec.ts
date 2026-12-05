@@ -1,5 +1,6 @@
 import {
   type InputSignal,
+  type InputSignalWithTransform,
   type ModelSignal,
   type OutputEmitterRef,
   type Signal,
@@ -620,6 +621,26 @@ type _UserRequired = Assert<
 >;
 type _TextRequired = Assert<
   IsEqual<InferredAllKindsBindings['text'], BindingDecl<ModelSignal<string>, true>>
+>;
+
+// Every Angular input overload, transform ones included, is mirrored
+const _undefinedWithTransform = input<number, string>(undefined, { transform: Number });
+type _UndefinedWithTransform = Assert<
+  IsEqual<
+    typeof _undefinedWithTransform,
+    BindingDecl<InputSignalWithTransform<number | undefined, string>, false>
+  >
+>;
+const _unknownTransform = input<number>(0, { transform: Number });
+type _UnknownTransform = Assert<
+  IsEqual<typeof _unknownTransform, BindingDecl<InputSignalWithTransform<number, unknown>, false>>
+>;
+const _undefinedUnknownTransform = input<number>(undefined, { transform: Number });
+type _UndefinedUnknownTransform = Assert<
+  IsEqual<
+    typeof _undefinedUnknownTransform,
+    BindingDecl<InputSignalWithTransform<number | undefined, unknown>, false>
+  >
 >;
 
 const inferredDirective = directive({
@@ -2109,6 +2130,27 @@ export const genericPicker = generic(<T extends HTMLElement>() =>
         if (el) picked.emit(el);
       },
     }),
+  }),
+);
+
+// A synchronous setup may return a bare T: the sync check is a constraint,
+// resolved through T's own constraint, not a conditional deferred on T
+export const genericValue = generic(<T extends string>() =>
+  directive({
+    host: ref<HTMLElement>(),
+    bindings: { value: input.required<T>() },
+    setup: ({ value }) => value(),
+  }),
+);
+
+export const _genericUnconstrainedValue = generic(<T,>() =>
+  directive({
+    host: ref<HTMLElement>(),
+    // @ts-expect-error an unconstrained T may be a Promise (with no overload
+    // matching, TS also reports the no-bindings overload's mismatch)
+    bindings: { value: input.required<T>() },
+    // @ts-expect-error an unconstrained T may be a Promise
+    setup: ({ value }) => value(),
   }),
 );
 
