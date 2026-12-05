@@ -92,9 +92,9 @@ ordinary child node (§10.1).
 ```
 SCOPE-RESOLVE
 ─────────────────────────────────────────────────────────────────
-Γ = Γ_template ∪ Γ_setup ∪ Γ_module ∪ Γ_global
+Γ = Γ_template ∪ Γ_setup ∪ Γ_module ∪ Γ_intrinsic
 
-Lookup priority: Γ_template > Γ_setup > Γ_module > Γ_global
+Lookup priority: Γ_template > Γ_setup > Γ_module > Γ_intrinsic
 First match wins.
 ```
 
@@ -102,7 +102,13 @@ First match wins.
   `@for` item + context variables, `@if` aliases
 - `Γ_setup`: variables/functions in the lexical setup scope captured by `@{ ... }`
 - `Γ_module`: top-level imports, constants, enums, interfaces
-- `Γ_global`: DOM globals, built-in JS types
+- `Γ_intrinsic`: ECMAScript globals (`lib.es*`: `Math`, `JSON`, `Date`, …)
+  and the WinterTC Minimum Common API (`console`, `setTimeout`, `URL`, …)
+
+Browser host globals (`window`, `document`, `name`, `status`, `event`, …) are
+not in Γ, including inside arrow bodies. Using one is D045; deliberate access
+is written `globalThis.x`. Types are unaffected, and setup code outside
+`@{ ... }` keeps the full global scope.
 
 Derivation, component, and directive references must be simple identifiers (single
 lexical name resolved through the scope chain). Dot-notation, conditional
@@ -163,7 +169,8 @@ TypeScript diagnostics for e are reported at sourceSpan(e) in the `.ng` file.
 
 D001 (unresolved identifier) and D017 (expression not assignable to a
 binding type) are TypeScript diagnostics surfaced through this mapping, not
-independent judgments of this specification.
+independent judgments of this specification. D045 (§1) is not: TypeScript
+accepts those identifiers.
 ─────────────────────────────────────────────────────────────────
 
 
@@ -1460,6 +1467,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D042 | Root node | a native-element `rootNode` is declared but the root node is a block construct: a control-flow block (`@if`/`@for`/`@switch`), a `@defer` block, or a `@boundary` block | Error |
 | D043 | Root node | a native-element `rootNode` is declared but the root node is not a native element | Error |
 | D044 | Root node | The actual native root element type is not assignable to the declared `rootNode` type | Error |
+| D045 | Resolution | Browser host global used in a template expression (§1); write `globalThis.x` | Error |
 
 ### 13.1 Diagnostic Examples
 
@@ -1844,4 +1852,9 @@ const BroadRoot = component({
 const NoFlag = component({
   setup: () => @{ <Inner /> },               // ✅
 });
+
+// D045 — browser host global in a template expression
+<p>{status}</p>                              // ❌ D045: window.status
+<button on:click={() => track(event)}>Go</button> // ❌ D045: window.event
+<p>{globalThis.location.href}</p>            // ✅ explicit
 ```
