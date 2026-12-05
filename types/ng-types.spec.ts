@@ -1,5 +1,6 @@
 import {
   type InputSignal,
+  type InputSignalWithTransform,
   type ModelSignal,
   type OutputEmitterRef,
   type Signal,
@@ -7,13 +8,12 @@ import {
   HostAttributeToken,
   InjectionToken,
   computed,
-  input,
-  model,
   output,
   signal,
 } from '@angular/core';
 
 import {
+  type BindingDecl,
   type ComponentInstance,
   type ComponentBindingValue,
   type ComponentRootOf,
@@ -25,8 +25,6 @@ import {
   type DirectiveInstance,
   type DeclarationOf,
   type FragmentBinding,
-  type IntrinsicElementDescriptor,
-  type IntrinsicElementHost,
   type DiToken,
   type DiMultiToken,
   type Fragment,
@@ -37,7 +35,6 @@ import {
   type TemplateAST,
   type TemplateAstOf,
   type TemplateMarkup,
-  type __ValidateComponentBindings,
   component,
   derivation,
   directive,
@@ -46,7 +43,9 @@ import {
   generic,
   inject,
   injectionToken,
+  input,
   isRootNode,
+  model,
   provide,
   ref,
   refMany,
@@ -150,28 +149,14 @@ const _acceptsStringSource: Fragment<(value: string) => void> = acceptsStringsOr
 // ────────────────────────────────────────────────────────────────
 
 interface TestIntrinsicElements {
-  div: IntrinsicElementDescriptor<HTMLDivElement>;
-  input: IntrinsicElementDescriptor<HTMLInputElement>;
-  button: IntrinsicElementDescriptor<HTMLButtonElement>;
-  svg: IntrinsicElementDescriptor<SVGSVGElement>;
-  circle: IntrinsicElementDescriptor<SVGCircleElement>;
+  div: HTMLDivElement;
+  input: HTMLInputElement;
+  button: HTMLButtonElement;
+  svg: SVGSVGElement;
+  circle: SVGCircleElement;
 }
 
-type TestHost<K extends keyof TestIntrinsicElements> =
-  IntrinsicElementHost<TestIntrinsicElements[K]>;
-
-type _IntrinsicButtonHost = Assert<
-  IsEqual<TestHost<'button'>, HTMLButtonElement>
->;
-type _IntrinsicInputHost = Assert<
-  IsEqual<TestHost<'input'>, HTMLInputElement>
->;
-type _IntrinsicSvgHost = Assert<
-  IsEqual<TestHost<'svg'>, SVGSVGElement>
->;
-type _IntrinsicCircleHost = Assert<
-  IsEqual<TestHost<'circle'>, SVGCircleElement>
->;
+type TestHost<K extends keyof TestIntrinsicElements> = TestIntrinsicElements[K];
 
 // @ts-expect-error an input intrinsic host is not a button host
 const _negIntrinsicInputIsNotButton: HTMLButtonElement =
@@ -281,11 +266,13 @@ type _SpecificFullComponentTemplateAst = Assert<
 //
 // Setup receives raw Angular types: InputSignal, ModelSignal,
 // OutputEmitterRef, and read-only signals containing fragment sources.
+// The public bindings record keeps input/model declarations wrapped in
+// BindingDecl<S, Required>, so required-ness is part of the type.
 // ────────────────────────────────────────────────────────────────
 
 type UserDetailBindings = {
-  user: InputSignal<User>;
-  email: ModelSignal<string>;
+  user: BindingDecl<InputSignal<User>, true>;
+  email: BindingDecl<ModelSignal<string>, true>;
   makeAdmin: OutputEmitterRef<void>;
   children: OptionalFragmentBinding<() => void>;
 };
@@ -504,6 +491,37 @@ const _validSignature: ComponentBindingValue = fragment<(item: Item, index: numb
 // @ts-expect-error Fragment<F> takes a signature, not a payload type
 declare const _payloadSource: Fragment<Item>;
 
+// A fragment binding has no default: fragment() / fragment.required() take
+// no arguments. An optional fragment's fallback is written in the receiving
+// template (@if (children(); as c) { ... } @else { ... }).
+// @ts-expect-error no default fragment
+const _defaultFragment = fragment<() => void>(() => {});
+// @ts-expect-error no default fragment, even when it returns markup
+const _defaultFragmentMarkup = fragment<() => void>(() => tmpl);
+// @ts-expect-error no default fragment source either
+const _defaultFragmentSource = fragment<() => void>(voidFragmentSource);
+// @ts-expect-error required fragments take no default
+const _defaultRequiredFragment = fragment.required<(item: Item) => void>(() => {});
+// @ts-expect-error not even undefined
+const _defaultUndefinedFragment = fragment<() => void>(undefined);
+
+const _NegDefaultChildren = component({
+  bindings: {
+    // @ts-expect-error no default inside a bindings record either
+    children: fragment<() => void>(() => {}),
+  },
+  setup: () => tmpl,
+});
+
+const _negDefaultDirectiveFragment = directive({
+  host: ref<HTMLElement>(),
+  bindings: {
+    // @ts-expect-error directive fragment bindings take no default
+    content: fragment.required<() => void>(voidFragmentSource),
+  },
+  setup: () => {},
+});
+
 const InputDefaults = component({
   bindings: {
     req: input.required<string>(),
@@ -545,6 +563,180 @@ const DataTable = component({
     rowTemplate()?.();
     return tmpl;
   },
+});
+
+// ────────────────────────────────────────────────────────────────
+// 5b. INFERRED BINDING TYPES — no explicit type arguments
+//
+// input(0) / model(false) infer as in Angular today. Regression guard:
+// TypeScript skips generic calls returning callable types in its first
+// inference pass, which used to widen the whole bindings record to its
+// constraint (see BindingDecl in ng-types.ts).
+// ────────────────────────────────────────────────────────────────
+
+const InferredComp = component({
+  bindings: {
+    t: input(0),
+  },
+  setup: ({ t }) => {
+    const y = t();
+    type _Y = Assert<IsEqual<typeof y, number>>;
+    // @ts-expect-error t reads as number, not string
+    const _s: string = t();
+    return tmpl;
+  },
+});
+
+const InferredAllKinds = component({
+  bindings: {
+    count: input(0),
+    flag: input(false),
+    label: input(''),
+    kind: input<'a' | 'b'>('a'),
+    maybe: input<string>(),
+    user: input.required<User>(),
+    parsed: input(0, { transform: (v: string) => Number(v) }),
+    value: model(0),
+    text: model.required<string>(),
+    changed: output<string>(),
+    children: fragment<() => void>(),
+  },
+  setup: ({ count, flag, label, kind, maybe, user, parsed, value, text, changed }) => {
+    type _Count = Assert<IsEqual<typeof count, InputSignal<number>>>;
+    type _Flag = Assert<IsEqual<typeof flag, InputSignal<boolean>>>;
+    type _Label = Assert<IsEqual<typeof label, InputSignal<string>>>;
+    type _Kind = Assert<IsEqual<typeof kind, InputSignal<'a' | 'b'>>>;
+    type _Maybe = Assert<IsEqual<typeof maybe, InputSignal<string | undefined>>>;
+    type _User = Assert<IsEqual<typeof user, InputSignal<User>>>;
+    type _Value = Assert<IsEqual<typeof value, ModelSignal<number>>>;
+    type _Text = Assert<IsEqual<typeof text, ModelSignal<string>>>;
+    const _parsed: number = parsed();
+    value.set(count());
+    changed.emit(text());
+    return tmpl;
+  },
+  providers: (inputs) => {
+    type _ProviderKeys = Assert<
+      IsEqual<keyof typeof inputs, 'count' | 'flag' | 'label' | 'kind' | 'maybe' | 'user' | 'parsed'>
+    >;
+    type _ProviderCount = Assert<IsEqual<typeof inputs.count, InputSignal<number>>>;
+    return [];
+  },
+});
+
+// Required-ness is carried by the public bindings type
+type InferredAllKindsBindings =
+  typeof InferredAllKinds extends ComponentInstance<infer B, any, any, any> ? B : never;
+type _CountOptional = Assert<
+  IsEqual<InferredAllKindsBindings['count'], BindingDecl<InputSignal<number>, false>>
+>;
+type _UserRequired = Assert<
+  IsEqual<InferredAllKindsBindings['user'], BindingDecl<InputSignal<User>, true>>
+>;
+type _TextRequired = Assert<
+  IsEqual<InferredAllKindsBindings['text'], BindingDecl<ModelSignal<string>, true>>
+>;
+
+// Every Angular input overload, transform ones included, is mirrored
+const _undefinedWithTransform = input<number, string>(undefined, { transform: Number });
+type _UndefinedWithTransform = Assert<
+  IsEqual<
+    typeof _undefinedWithTransform,
+    BindingDecl<InputSignalWithTransform<number | undefined, string>, false>
+  >
+>;
+const _unknownTransform = input<number>(0, { transform: Number });
+type _UnknownTransform = Assert<
+  IsEqual<typeof _unknownTransform, BindingDecl<InputSignalWithTransform<number, unknown>, false>>
+>;
+const _undefinedUnknownTransform = input<number>(undefined, { transform: Number });
+type _UndefinedUnknownTransform = Assert<
+  IsEqual<
+    typeof _undefinedUnknownTransform,
+    BindingDecl<InputSignalWithTransform<number | undefined, unknown>, false>
+  >
+>;
+
+const inferredDirective = directive({
+  host: ref<HTMLElement>(),
+  bindings: { delay: input(3000) },
+  setup: ({ delay }) => ({ delay }),
+});
+const _inferredDirectiveRef = ref<typeof inferredDirective>();
+type _InferredDirectiveExpose = Assert<
+  IsEqual<typeof _inferredDirectiveRef, Ref<{ delay: InputSignal<number> } | undefined>>
+>;
+
+const InferredOutputs = component({
+  bindings: {
+    done: output(),
+    picked: output<string>(),
+    count: input(0),
+  },
+  setup: ({ done, picked, count }) => {
+    type _Done = Assert<IsEqual<typeof done, OutputEmitterRef<void>>>;
+    type _Picked = Assert<IsEqual<typeof picked, OutputEmitterRef<string>>>;
+    type _Count = Assert<IsEqual<typeof count, InputSignal<number>>>;
+    done.emit();
+    picked.emit('a');
+    // @ts-expect-error picked emits strings
+    picked.emit(1);
+    return tmpl;
+  },
+  providers: (inputs) => {
+    type _OutputsExcluded = Assert<IsEqual<keyof typeof inputs, 'count'>>;
+    return [];
+  },
+});
+type InferredOutputsBindings =
+  typeof InferredOutputs extends ComponentInstance<infer B, any, any, any> ? B : never;
+type _PublicOutput = Assert<
+  IsEqual<InferredOutputsBindings['picked'], OutputEmitterRef<string>>
+>;
+
+const untypedDirective = directive({
+  host: ref<HTMLElement>(),
+  bindings: { done: output(), raw: input(), value: model() },
+  setup: ({ done, raw, value }) => {
+    type _Done = Assert<IsEqual<typeof done, OutputEmitterRef<void>>>;
+    type _Raw = Assert<IsEqual<typeof raw, InputSignal<unknown>>>;
+    type _Value = Assert<IsEqual<typeof value, ModelSignal<unknown>>>;
+    // @ts-expect-error void output takes no payload (would pass if T were any)
+    done.emit(1);
+  },
+});
+
+const UntypedComponent = component({
+  bindings: { done: output(), raw: input(), value: model() },
+  setup: ({ done, raw, value }) => {
+    type _Done = Assert<IsEqual<typeof done, OutputEmitterRef<void>>>;
+    type _Raw = Assert<IsEqual<typeof raw, InputSignal<unknown>>>;
+    type _Value = Assert<IsEqual<typeof value, ModelSignal<unknown>>>;
+    return tmpl;
+  },
+});
+
+const inferredDerivation = derivation({
+  bindings: { factor: input(2) },
+  setup: ({ factor }) => computed(() => factor() * 2),
+});
+type _InferredDerivation = Assert<
+  IsEqual<
+    typeof inferredDerivation,
+    DerivationInstance<{ factor: BindingDecl<InputSignal<number>, false> }, number>
+  >
+>;
+
+const _NegInferredReservedRef = component({
+  // @ts-expect-error reserved name 'ref' is still rejected with inferred inputs
+  bindings: { ref: input(0) },
+  setup: () => tmpl,
+});
+
+const _NegInferredDerivationModel = derivation({
+  // @ts-expect-error derivations still reject models with inferred types
+  bindings: { value: model(0) },
+  setup: () => computed(() => 1),
 });
 
 // ────────────────────────────────────────────────────────────────
@@ -686,6 +878,70 @@ const MixedExpose = component({
   },
 });
 
+// setup returns exactly TemplateMarkup | { template } | { template, expose } (D008)
+const _NegSetupExtraKey = component({
+  setup: () => ({
+    template: tmpl,
+    expose: { text: '' },
+    // @ts-expect-error a key other than template / expose is rejected
+    extra: 1,
+  }),
+});
+
+const _NegSetupExtraKeyWithBindings = component({
+  // @ts-expect-error a key other than template / expose is rejected (with
+  // no overload matching, TS also reports the no-bindings overload's mismatch)
+  bindings: { label: input<string>() },
+  // @ts-expect-error a key other than template / expose is rejected
+  setup: () => {
+    const extra = 1;
+    return { template: tmpl, extra };
+  },
+});
+
+const _NegSetupExposeOnly = component({
+  // @ts-expect-error the object form requires template
+  setup: () => ({ expose: {} }),
+});
+
+type ExposeOfTest<C> =
+  C extends ComponentInstance<any, infer E, any, any> ? E : never;
+type _ExposeInferredFromSetup = Assert<
+  IsEqual<ExposeOfTest<typeof Child>, { text: Signal<string> }>
+>;
+type _NoExposeIsVoid = Assert<IsEqual<ExposeOfTest<typeof NoExpose>, void>>;
+
+// An optional expose keeps its API type
+type OptionalExposeApi = { text: Signal<string> };
+const OptionalExpose = component({
+  setup: (): { template: TemplateMarkup; expose?: OptionalExposeApi } => ({
+    template: tmpl,
+  }),
+});
+type _OptionalExposeInferred = Assert<
+  IsEqual<ExposeOfTest<typeof OptionalExpose>, OptionalExposeApi>
+>;
+const _optionalExposeRef = ref<typeof OptionalExpose>();
+const _optionalExposeRead: OptionalExposeApi | undefined = _optionalExposeRef();
+const _optionalExposeInject: OptionalExposeApi = inject(OptionalExpose);
+
+// A required expose that may be undefined keeps undefined
+declare const maybeExposeApi: OptionalExposeApi | undefined;
+const MaybeExpose = component({
+  setup: () => ({ template: tmpl, expose: maybeExposeApi }),
+});
+type _MaybeExposeKeepsUndefined = Assert<
+  IsEqual<ExposeOfTest<typeof MaybeExpose>, OptionalExposeApi | undefined>
+>;
+const _maybeExposeInject = inject(MaybeExpose);
+// @ts-expect-error the injected expose may be undefined
+_maybeExposeInject.text;
+
+const TemplateOnly = component({ setup: () => ({ template: tmpl }) });
+type _TemplateOnlyIsVoid = Assert<
+  IsEqual<ExposeOfTest<typeof TemplateOnly>, void>
+>;
+
 const mixedRef = ref<typeof MixedExpose>();
 const _mixedLabel: InputSignal<string> | undefined = mixedRef()?.label;
 const _mixedDoubled: Signal<number> | undefined = mixedRef()?.doubled;
@@ -718,6 +974,34 @@ const ripple = directive({
   setup: ({}, { host }) => {
     const _hostEl: Ref<HTMLElement | undefined> = host;
   },
+});
+
+// A directive setup runs synchronously in the injection context
+const _NegAsyncDirective = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error an async setup would expose a Promise
+  setup: async () => ({ toggle: () => {} }),
+});
+
+// A non-callable then does not make a thenable
+const _SyncDirectiveWithThenValue = directive({
+  host: ref<HTMLElement>(),
+  setup: () => ({ then: 1 }),
+});
+
+const _NegThenableDirective = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error a callable then makes the result a thenable
+  setup: () => ({ then: (resolve: (value: number) => void) => resolve(1) }),
+});
+
+const _NegAsyncDirectiveWithBindings = directive({
+  host: ref<HTMLElement>(),
+  // @ts-expect-error an async setup leaves the injection context (with no
+  // overload matching, TS also reports the no-bindings overload's mismatch)
+  bindings: { message: input<string>() },
+  // @ts-expect-error an async setup leaves the injection context
+  setup: async () => {},
 });
 
 const typedDir = directive({
@@ -1009,10 +1293,10 @@ type _ButtonWithBindingsInferred = Assert<
       ? B
       : never,
     {
-      type: InputSignal<'button' | 'submit' | 'reset'>;
-      class: InputSignal<string>;
-      style: InputSignal<string>;
-      disabled: InputSignal<boolean>;
+      type: BindingDecl<InputSignal<'button' | 'submit' | 'reset'>, false>;
+      class: BindingDecl<InputSignal<string>, false>;
+      style: BindingDecl<InputSignal<string>, false>;
+      disabled: BindingDecl<InputSignal<boolean>, false>;
       click: OutputEmitterRef<void>;
       children: RequiredFragmentBinding<() => void>;
     }
@@ -1033,18 +1317,6 @@ const FlaggedNoBindings = component({
 
 const SvgRootNoBindings = component({
   rootNode: element<SVGSVGElement>(),
-  setup: () => tmpl,
-});
-
-const DefaultRootNoBindings = component({
-  // @ts-expect-error RootNode is not a declarable root (only the omitted default)
-  rootNode: element<RootNode>(),
-  setup: () => tmpl,
-});
-
-const UnionRootNoBindings = component({
-  // @ts-expect-error a RootNode-containing union is not a declarable root
-  rootNode: element<HTMLElement | RootNode>(),
   setup: () => tmpl,
 });
 
@@ -1121,6 +1393,18 @@ const _NegRootNodeIsUnion = component({
   rootNode: element<HTMLElement | RootNode>(),
   setup: () => tmpl,
 });
+
+const _NegRootNodeIsNever = component({
+  // @ts-expect-error element<never>() does not fall back to the RootNode default
+  rootNode: element<never>(),
+  setup: () => tmpl,
+});
+
+// element<T>() is constrained at the call itself, not only in the rootNode slot
+// @ts-expect-error string is not a native element type
+const _NegElementOutsideRootNode = element<string>();
+// @ts-expect-error RootNode is not a native element type
+const _NegElementRootNodeOutsideRootNode = element<RootNode>();
 
 const _NegRootNodeInSetup = component({
   rootNode: element<HTMLElement>(),
@@ -1380,7 +1664,13 @@ const _negMultiAutoProvidedTrue = injectionToken.multi({
 
 const _injectedChild: { text: Signal<string> } = inject(Child);
 
-const _injectedNoExpose: void = inject(NoExpose);
+// Without expose, inject reads as undefined — the same as ref<typeof NoExpose>()
+const _injectedNoExpose = inject(NoExpose);
+type _InjectedNoExpose = Assert<IsEqual<typeof _injectedNoExpose, undefined>>;
+const _injectedNoExposeDirective = inject(ripple);
+type _InjectedNoExposeDirective = Assert<IsEqual<typeof _injectedNoExposeDirective, undefined>>;
+const _optionalNoExpose = inject(NoExpose, { optional: true });
+type _OptionalNoExpose = Assert<IsEqual<typeof _optionalNoExpose, undefined | null>>;
 
 const _injectedTooltip: { toggle: () => void } = inject(tooltip);
 
@@ -1601,6 +1891,20 @@ const _NegDerivationBindingValueStillValidated = derivation({
   setup: () => computed(() => 1),
 });
 
+// DerivationBindingValue means inputs only: satisfies itself rejects
+// outputs and fragments (models still need the derivation validator above)
+const _derivationSurfaceInputs = {
+  qty: input.required<number>(),
+} satisfies Record<string, DerivationBindingValue>;
+const _derivationSurfaceOutput = {
+  // @ts-expect-error an output is not a derivation binding value
+  changed: output<number>(),
+} satisfies Record<string, DerivationBindingValue>;
+const _derivationSurfaceFragment = {
+  // @ts-expect-error a fragment is not a derivation binding value
+  content: fragment<() => void>(),
+} satisfies Record<string, DerivationBindingValue>;
+
 interface Toggleable {
   toggle: () => void;
   isOpen: Signal<boolean>;
@@ -1751,18 +2055,76 @@ type _GenericButtonRoot = Assert<
   IsEqual<ComponentRootOf<typeof GenericButton>, HTMLButtonElement>
 >;
 
+export const GenericUntyped = generic(<T,>() =>
+  component({
+    bindings: {
+      value: input.required<T>(),
+      done: output(),
+      raw: input(),
+      level: model(),
+      count: input(0),
+    },
+    setup: ({ done, raw, level, count }) => {
+      type _Done = Assert<IsEqual<typeof done, OutputEmitterRef<void>>>;
+      type _Raw = Assert<IsEqual<typeof raw, InputSignal<unknown>>>;
+      type _Level = Assert<IsEqual<typeof level, ModelSignal<unknown>>>;
+      type _Count = Assert<IsEqual<typeof count, InputSignal<number>>>;
+      // @ts-expect-error void output takes no payload (would pass if T were any)
+      done.emit(1);
+      return tmpl;
+    },
+  }),
+);
+
+export const genericUntypedDirective = generic(<T extends HTMLElement>() =>
+  directive({
+    host: ref<T>(),
+    bindings: { done: output(), raw: input(), picked: output<T>() },
+    setup: ({ done, raw, picked }) => {
+      type _Done = Assert<IsEqual<typeof done, OutputEmitterRef<void>>>;
+      type _Raw = Assert<IsEqual<typeof raw, InputSignal<unknown>>>;
+      type _Picked = Assert<IsEqual<typeof picked, OutputEmitterRef<T>>>;
+    },
+  }),
+);
+
+export const genericUntypedDerivation = generic(<T,>() =>
+  derivation({
+    bindings: { value: input.required<T>(), raw: input(), count: input(0) },
+    setup: ({ raw, count }) => {
+      type _Raw = Assert<IsEqual<typeof raw, InputSignal<unknown>>>;
+      type _Count = Assert<IsEqual<typeof count, InputSignal<number>>>;
+      return computed(() => count());
+    },
+  }),
+);
+
 // @ts-expect-error the factory must return a declaration
 export const _NotADeclaration = generic(<T,>() => 42);
+
+// Known gap, pinned on purpose: calling a generic declaration type-checks,
+// because its call signature is what `typeof GenericSelect<User>` needs.
+// The compiler rejects the call (D008). If the types ever reject it, turn
+// this into a @ts-expect-error and drop the compiler-only note in the spec.
+const _calledAsValue = GenericSelect<User>();
+type _CalledAsValue = Assert<
+  IsEqual<typeof _calledAsValue, DeclarationOf<typeof GenericSelect<User>>>
+>;
 
 const _injectedSelect = inject(GenericSelect);
 const _injectedId: string = _injectedSelect.first().id;
 
 // Use-site inference: simulated type constructor
+// Mirrors §12 UseSite: a model is bound two-way (model:, a WritableSignal)
+// or one-way (a plain value). An input is supplied at its write type W, which
+// differs from the read type under a transform: InputSignal<T> is
+// InputSignalWithTransform<T, T>, so matching InputSignal<infer T> would
+// infer never for input(0, { transform: (s: string) => Number(s) }).
 type UseSiteValue<V> =
   V extends ModelSignal<infer T>
-    ? WritableSignal<T>
-    : V extends InputSignal<infer T>
-      ? T
+    ? WritableSignal<T> | T
+    : V extends InputSignalWithTransform<any, infer W>
+      ? W
       : V extends OutputEmitterRef<infer T>
         ? (value: T) => void
         : V extends FragmentBinding<infer F>
@@ -1773,6 +2135,18 @@ type UseSiteBindings<C> =
   DeclarationOf<C> extends ComponentInstance<infer B, any, any, any>
     ? { [K in keyof B]?: UseSiteValue<B[K]> }
     : never;
+
+// A transformed input is supplied at its write type; setup reads the
+// transformed type (InferredAllKinds: parsed reads number)
+type _TransformedInputWritesString = Assert<
+  IsEqual<UseSiteBindings<typeof InferredAllKinds>['parsed'], string | undefined>
+>;
+type _PlainInputWritesItsType = Assert<
+  IsEqual<UseSiteBindings<typeof InferredAllKinds>['count'], number | undefined>
+>;
+type _UnknownTransformWritesUnknown = Assert<
+  IsEqual<UseSiteValue<typeof _unknownTransform>, unknown>
+>;
 
 // <GenericSelect ...> : what the template type checker would generate,
 // with the type parameter list copied from the factory
@@ -1792,6 +2166,25 @@ const _inferred = genericSelectCtor({
   change: (u) => u.name,
 });
 type _InferredIsUser = Assert<IsEqual<typeof _inferred, User>>;
+
+// <GenericSelect items={users} selected={users[0]} label={(u) => u.name} />
+// — the model bound one-way contributes to inference as a plain value
+const _inferredOneWay = genericSelectCtor({
+  items: users,
+  selected: users[0],
+  label: (u) => u.name,
+});
+type _InferredOneWayIsUser = Assert<IsEqual<typeof _inferredOneWay, User>>;
+
+// a one-way model value alone is enough to infer T
+const _fromOneWayModel = genericSelectCtor({ selected: users[0] });
+type _FromOneWayModelIsUser = Assert<IsEqual<typeof _fromOneWayModel, User>>;
+
+genericSelectCtor({
+  items: users,
+  // @ts-expect-error a one-way model value must still match T
+  selected: 42,
+});
 
 // @fragment option(item: User) { ... } contributes to inference as well
 const _fromFragment = genericSelectCtor({ option: (_item: User) => {} });
@@ -1841,6 +2234,27 @@ export const genericPicker = generic(<T extends HTMLElement>() =>
   }),
 );
 
+// A synchronous setup may return a bare T: the sync check is a constraint,
+// resolved through T's own constraint, not a conditional deferred on T
+export const genericValue = generic(<T extends string>() =>
+  directive({
+    host: ref<HTMLElement>(),
+    bindings: { value: input.required<T>() },
+    setup: ({ value }) => value(),
+  }),
+);
+
+export const _genericUnconstrainedValue = generic(<T,>() =>
+  directive({
+    host: ref<HTMLElement>(),
+    // @ts-expect-error an unconstrained T may be a Promise (with no overload
+    // matching, TS also reports the no-bindings overload's mismatch)
+    bindings: { value: input.required<T>() },
+    // @ts-expect-error an unconstrained T may be a Promise
+    setup: ({ value }) => value(),
+  }),
+);
+
 declare function genericPickerCtor<T extends HTMLElement>(
   host: T,
   bindings: UseSiteDirectiveBindings<typeof genericPicker<T>>,
@@ -1883,37 +2297,5 @@ type _GenericLabelResult = Assert<
       ? R
       : never,
     string
-  >
->;
-
-// ────────────────────────────────────────────────────────────────
-// 19. DIAGNOSTIC CONTRACTS — reserved names
-//
-// Keep these checks at the end: they validate the shape of type-level
-// diagnostics, not core API behavior.
-// ────────────────────────────────────────────────────────────────
-
-type _ReservedChildrenDiag = __ValidateComponentBindings<{
-  children: InputSignal<string>;
-}>;
-type _ReservedChildrenMsg = Assert<
-  IsEqual<
-    _ReservedChildrenDiag['children'],
-    never
-  >
->;
-
-type _ReservedOk = __ValidateComponentBindings<{
-  children: OptionalFragmentBinding<() => void>;
-}>;
-type _ReservedOkCheck = Assert<IsEqual<_ReservedOk['children'], OptionalFragmentBinding<() => void>>>;
-
-type _ReservedRefDiag = __ValidateComponentBindings<{
-  ref: InputSignal<string>;
-}>;
-type _ReservedRefMsg = Assert<
-  IsEqual<
-    _ReservedRefDiag['ref'],
-    never
   >
 >;

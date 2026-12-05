@@ -4,7 +4,7 @@ A directive declares classes, styles, attributes, properties, and listeners in
 one binding object. Angular owns evaluation, rendering, ordering, and cleanup.
 
 > Status: proposal. This extends `directive({ host, bindings, setup })` in
-> `types/ng-types.ts` §8; it is not implemented. The native binding rules in
+> `types/ng-types.ts` §9; it is not implemented. The native binding rules in
 > `types/ng-dsl-type-checking-spec.md` §4 provide the starting point.
 > `MUST` and `MUST NOT` below identify required behavior.
 

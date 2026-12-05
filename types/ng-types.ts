@@ -2,12 +2,23 @@ import {
   HostAttributeToken,
   InjectionToken,
   type InjectOptions,
+  type InputOptionsWithTransform,
+  type InputOptionsWithoutTransform,
   type InputSignal,
+  type InputSignalWithTransform,
+  type ModelOptions,
   type ModelSignal,
   type OutputEmitterRef,
   type Provider,
   type Signal,
 } from '@angular/core';
+
+// Legend:
+// - Unmarked: the API contract.
+// - Emulated compiler check: a rule the .ng compiler enforces anyway (see the
+//   D-codes in the spec), mirrored here for plain-tsc feedback; optional and
+//   approximate.
+// - tsc-only: an inference workaround that a real compiler would not need (§2).
 
 // ────────────────────────────────────────────────────────────────
 // 1. TEMPLATE MARKUP
@@ -41,11 +52,104 @@ export type TemplateAstOf<T extends TemplateMarkup> =
   T extends TemplateMarkup<infer TAst> ? TAst : never;
 
 // ────────────────────────────────────────────────────────────────
-// 2. BRANDED BINDING TYPES
+// 2. INFERENCE SCAFFOLDING (plain tsc only)
+//
+// This section exists so that plain TypeScript infers the
+// contract from a config object literal. A real .ng compiler reads `bindings`
+// statically and would not need any of it. Each piece guards a specific
+// inference failure and has regression tests in ng-types.spec.ts.
+//
+// - BindingDecl / input / model: Angular's own overloads, re-declared to
+//   return an intersection. TypeScript's first inference pass skips generic
+//   calls returning a callable type, so `bindings: { a: input(0) }` would
+//   otherwise widen B to its constraint. Unbrand strips the brand wherever a
+//   binding value is handed to user code. The one part that is contract, not
+//   scaffolding: the brand records required-ness, which Angular's InputSignal
+//   erases (spec §3.5). A real compiler would carry that as metadata instead.
+// - ValidateDirectiveBindings: an identity mapping, but not a no-op. Without
+//   it, the bare constraint becomes the contextual type and untyped
+//   primitives infer `any`.
+// - DECLARATION: a brand on every declaration instance, so `generic`'s
+//   constraint gives return-type inference nothing to flow back into the
+//   inner declaration.
+// ────────────────────────────────────────────────────────────────
+
+declare const BINDING: unique symbol;
+
+export type BindingDecl<S, Required extends boolean> = S & {
+  readonly [BINDING]: { readonly signal: S; readonly required: Required };
+};
+
+type Unbrand<V> = V extends {
+  readonly [BINDING]: { readonly signal: infer S };
+}
+  ? S
+  : V;
+
+export interface InputFunction {
+  <T>(): BindingDecl<InputSignal<T | undefined>, false>;
+  <T>(
+    initialValue: T,
+    opts?: InputOptionsWithoutTransform<T>,
+  ): BindingDecl<InputSignal<T>, false>;
+  <T>(
+    initialValue: undefined,
+    opts: InputOptionsWithoutTransform<T>,
+  ): BindingDecl<InputSignal<T | undefined>, false>;
+  <T, TransformT>(
+    initialValue: T,
+    opts: InputOptionsWithTransform<T, TransformT>,
+  ): BindingDecl<InputSignalWithTransform<T, TransformT>, false>;
+  <T, TransformT>(
+    initialValue: undefined,
+    opts: InputOptionsWithTransform<T | undefined, TransformT>,
+  ): BindingDecl<InputSignalWithTransform<T | undefined, TransformT>, false>;
+  <T>(
+    initialValue: T,
+    opts: InputOptionsWithTransform<T, unknown>,
+  ): BindingDecl<InputSignalWithTransform<T, unknown>, false>;
+  <T>(
+    initialValue: undefined,
+    opts: InputOptionsWithTransform<T | undefined, unknown>,
+  ): BindingDecl<InputSignalWithTransform<T | undefined, unknown>, false>;
+  required: {
+    <T>(opts?: InputOptionsWithoutTransform<T>): BindingDecl<InputSignal<T>, true>;
+    <T, TransformT>(
+      opts: InputOptionsWithTransform<T, TransformT>,
+    ): BindingDecl<InputSignalWithTransform<T, TransformT>, true>;
+  };
+}
+
+export declare const input: InputFunction;
+
+export interface ModelFunction {
+  <T>(): BindingDecl<ModelSignal<T | undefined>, false>;
+  <T>(initialValue: T, opts?: ModelOptions): BindingDecl<ModelSignal<T>, false>;
+  required: {
+    <T>(opts?: ModelOptions): BindingDecl<ModelSignal<T>, true>;
+  };
+}
+
+export declare const model: ModelFunction;
+
+type ValidateDirectiveBindings<
+  B extends Record<string, DirectiveBindingValue>,
+> = {
+  [K in keyof B]: B[K];
+};
+
+declare const DECLARATION: unique symbol;
+
+type Declaration = { readonly [DECLARATION]: true };
+
+// ────────────────────────────────────────────────────────────────
+// 3. BRANDED BINDING TYPES
 //
 // These do not exist in Angular today. They use unique symbols
 // so TypeScript treats each as a distinct nominal type rather
 // than a plain object.
+//
+// Emulated compiler checks: FragmentSignatureProblem (and its helpers), ElementError.
 // ────────────────────────────────────────────────────────────────
 
 declare const FRAGMENT: unique symbol;
@@ -114,14 +218,23 @@ export declare namespace fragment {
 
 declare const ELEMENT: unique symbol;
 
-export type ElementBinding<T> = {
+export type ElementBinding<T extends HTMLElement | SVGElement> = {
   readonly [ELEMENT]: T;
 };
 
-export declare function element<T>(): ElementBinding<T>;
+declare const ELEMENT_ERROR: unique symbol;
+export type ElementError<Message extends string> = {
+  readonly [ELEMENT_ERROR]: Message;
+};
+
+export declare function element<T extends HTMLElement | SVGElement>(): [
+  T,
+] extends [never]
+  ? ElementError<'element<never>() is not a root type: omit rootNode for the RootNode default'>
+  : ElementBinding<T>;
 
 // ────────────────────────────────────────────────────────────────
-// 3. REF
+// 4. REF
 //
 // Read-only signal populated by the framework. Extends Signal<T>
 // with a branded symbol so the template compiler can distinguish
@@ -137,14 +250,15 @@ export interface Ref<T> extends Signal<T> {
 }
 
 // ────────────────────────────────────────────────────────────────
-// 4. BINDING SURFACES
+// 5. BINDING SURFACES
 //
-// One union of every binding value, aliased per surface. The surfaces are
-// not structurally layered: each declares the same constraint and narrows it
-// with a mapped validator instead, because the narrowing has to name the
-// offending key (mapping it to `never`) rather than reject the whole record.
+// One constraint per surface, each narrowed further by a mapped validator
+// that names the offending key (mapping it to `never`). Components and
+// directives accept every binding kind; derivations accept inputs only, and
+// their validator additionally rejects models (ModelSignal ⊑ InputSignal).
 // - Component: ValidateComponentBindings — reserves `children` / `ref`
-// - Directive: no validator — all four kinds allowed, no reserved names
+// - Directive: ValidateDirectiveBindings — identity mapping (all four kinds
+//   allowed, no reserved names); keeps untyped primitives from inferring `any`
 // - Derivation: ValidateDerivationBindings — inputs only
 //
 // The three aliases are exported so consumers can write the interface
@@ -156,15 +270,16 @@ type AnyBindingValue =
   | InputSignal<any>
   | ModelSignal<any>
   | OutputEmitterRef<any>
-  | OptionalFragmentBinding<any>
-  | RequiredFragmentBinding<any>;
+  | FragmentBinding<any>;
 
 export type DirectiveBindingValue = AnyBindingValue;
 export type ComponentBindingValue = AnyBindingValue;
-export type DerivationBindingValue = AnyBindingValue;
+// Inputs only. InputSignal also covers ModelSignal (a subtype), so the
+// derivation validator still rejects models by key.
+export type DerivationBindingValue = InputSignal<any>;
 
 // ────────────────────────────────────────────────────────────────
-// 5. INSTANCE TYPES & SHARED HELPERS
+// 6. INSTANCE TYPES & SHARED HELPERS
 //
 // ComponentInstance carries bindings + expose + template markup + the declared
 // root type R. DirectiveInstance mirrors this: it carries a host type H, which
@@ -186,7 +301,10 @@ export type DerivationBindingValue = AnyBindingValue;
 //
 // InputsOnly<B> filters a bindings record to InputSignal keys
 // only (excluding ModelSignal, which extends InputSignal in
-// Angular's type hierarchy). Used by `providers`.
+// Angular's type hierarchy) and unwraps their BindingDecl brand.
+// Used by `providers`.
+//
+// Emulated compiler checks: ValidateComponentBindings. tsc-only: StoredRoot.
 // ────────────────────────────────────────────────────────────────
 
 declare const ROOT_NODE: unique symbol;
@@ -213,6 +331,7 @@ export type ComponentInstance<
   TMarkup extends TemplateMarkup = TemplateMarkup,
   R extends DirectiveHostType = RootNode,
 > = {
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [EXPOSE]: E;
   readonly [COMPONENT_TEMPLATE]: TMarkup;
@@ -221,6 +340,7 @@ export type ComponentInstance<
 
 export type DirectiveInstance<H extends DirectiveHostType, B, E = void> = {
   readonly [HOST]: H;
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [EXPOSE]: E;
 };
@@ -228,7 +348,10 @@ export type DirectiveInstance<H extends DirectiveHostType, B, E = void> = {
 type ExposeOf<T> =
   DeclarationOf<T> extends { readonly [EXPOSE]: infer E } ? E : never;
 
-// A component, or a generic component (§13) read through DeclarationOf.
+// A declaration without expose reads as undefined, through ref() and inject().
+type ExposedValue<T> = [ExposeOf<T>] extends [void] ? undefined : ExposeOf<T>;
+
+// A component, or a generic component (§14) read through DeclarationOf.
 type AnyComponent =
   | ComponentInstance<any, any, any, any>
   | GenericDeclaration<() => ComponentInstance<any, any, any, any>>;
@@ -247,24 +370,6 @@ export type ComponentRootOf<C extends AnyComponent> =
 
 type StoredRoot<R> = [R] extends [never] ? RootNode : R;
 
-/**
- * Documentation-only shape for the Angular DSL intrinsic element map.
- *
- * The real compiler/tooling owns the complete native tag registry. These
- * helper types describe the contract used by template type checking:
- * a native tag resolves to a concrete HTMLElement or SVGElement subtype, and
- * that host type is then used for native bindings, directive compatibility,
- * root-type resolution for components whose `rootNode` declares a native
- * element (via `element<HTMLElement>()` or a subtype, or `element<SVGElement>()`
- * / an SVG subtype), and native refs.
- */
-export interface IntrinsicElementDescriptor<H extends HTMLElement | SVGElement> {
-  readonly element: H;
-}
-
-export type IntrinsicElementHost<T> =
-  T extends IntrinsicElementDescriptor<infer H> ? H : never;
-
 type InputKeys<B> = {
   [K in keyof B]: B[K] extends ModelSignal<any>
     ? never
@@ -273,14 +378,14 @@ type InputKeys<B> = {
       : never;
 }[keyof B];
 
-type InputsOnly<B> = Pick<B, InputKeys<B>>;
+type InputsOnly<B> = { [K in InputKeys<B>]: Unbrand<B[K]> };
 
 type SetupBindingValue<V> =
   V extends RequiredFragmentBinding<infer F extends FragmentSignature>
     ? Signal<Fragment<F>>
     : V extends OptionalFragmentBinding<infer F extends FragmentSignature>
       ? Signal<Fragment<F> | undefined>
-      : V;
+      : Unbrand<V>;
 
 type SetupBindings<B> = {
   [K in keyof B]: SetupBindingValue<B[K]>;
@@ -298,13 +403,8 @@ type ValidateComponentBindings<
       : B[K];
 };
 
-// Test-only export for diagnostic contract checks in ng-types.spec.ts
-export type __ValidateComponentBindings<
-  B extends Record<string, ComponentBindingValue>,
-> = ValidateComponentBindings<B>;
-
 // ────────────────────────────────────────────────────────────────
-// 6. REF UTILITIES
+// 7. REF UTILITIES
 //
 // ref()  — single instance, resolves after afterNextRender.
 // refMany() — multiple instances (e.g. inside @for).
@@ -314,8 +414,9 @@ export type __ValidateComponentBindings<
 //
 // Type resolution rules:
 //   - Native element (ref<H>()): the template compiler checks
-//     ref={x} against the tag's IntrinsicElements entry, so
-//     <div ref={el}> is valid only if el is Ref<HTMLDivElement>.
+//     ref={x} against the tag's IntrinsicElements entry by
+//     assignability: <div ref={el}> accepts Ref<HTMLDivElement> and
+//     any broader element ref (Ref<HTMLElement>), never a narrower one.
 //   - Component (ref<typeof Comp>()): resolves to
 //     Signal<expose | undefined>, where expose is inferred from the
 //     component's setup return. typeof is required because const
@@ -327,43 +428,29 @@ export type __ValidateComponentBindings<
 //     (e.g. inside @for) into Signal<expose[]>.
 //   - refMany<H>(): collects multiple native element instances
 //     into Signal<H[]>.
-//   - Generic declarations (§13): ref<typeof Select<User>>() reads
+//   - Generic declarations (§14): ref<typeof Select<User>>() reads
 //     the instantiated expose; ref<typeof Select>() reads it at the
 //     type parameters' constraints.
 // ────────────────────────────────────────────────────────────────
 
-export function ref<H extends DirectiveHostType>(): Ref<H | undefined>;
+export declare function ref<H extends DirectiveHostType>(): Ref<H | undefined>;
 // Component or Directive (expose inferred from type parameter)
-export function ref<
-  T extends
-    | ComponentInstance<unknown, unknown, any, any>
-    | DirectiveInstance<DirectiveHostType, unknown, unknown>
-    | AnyComponent
-    | AnyDirective,
->(): Ref<ExposeOf<T> extends void ? undefined : ExposeOf<T> | undefined>;
+export declare function ref<T extends AnyComponent | AnyDirective>(): Ref<
+  ExposedValue<T> | undefined
+>;
 
-export function ref(): any {
-  return {} as any;
-}
-
-export function refMany<H extends DirectiveHostType>(): Ref<H[]>;
+export declare function refMany<H extends DirectiveHostType>(): Ref<H[]>;
 // Component or Directive (expose inferred from type parameter)
-export function refMany<
-  T extends
-    | ComponentInstance<unknown, unknown, any, any>
-    | DirectiveInstance<DirectiveHostType, unknown, unknown>
-    | AnyComponent
-    | AnyDirective,
->(): Ref<ExposeOf<T> extends void ? [] : ExposeOf<T>[]>;
-
-export function refMany(): any {
-  return {} as any;
-}
+export declare function refMany<T extends AnyComponent | AnyDirective>(): Ref<
+  ExposeOf<T> extends void ? [] : ExposeOf<T>[]
+>;
 
 // ────────────────────────────────────────────────────────────────
-// 7. COMPONENT
+// 8. COMPONENT
 //
-// setup returns TemplateMarkup directly or { template, expose? }.
+// setup returns TemplateMarkup directly or { template, expose? }. The object
+// form is exact: any other key is a type error (D008). E and TMarkup are read
+// off the inferred return S (SetupExposeOf / SetupTemplateOf).
 //
 // component(...) declares every component. `bindings` is the public API;
 // setup receives those binding objects; providers receive inputs only.
@@ -388,50 +475,78 @@ export function refMany(): any {
 // module-level const initialized with an inline config, inline
 // bindings/setup, and a literal providers list. The same applies to
 // directive(...) and derivation(...).
+//
+// Emulated compiler checks: ExactSetupReturn, SyncDirectiveSetupReturn (used in §9).
 // ────────────────────────────────────────────────────────────────
 
-type SetupReturn<E, TMarkup extends TemplateMarkup = TemplateMarkup> =
-  | { template: TMarkup; expose: E } // full form with expose
-  | { template: TMarkup } // full form, no expose
-  | TMarkup; // shorthand: raw template
+type SetupReturn =
+  | TemplateMarkup // shorthand: raw template
+  | { template: TemplateMarkup; expose?: unknown }; // full form
+
+declare const SETUP_RETURN_ERROR: unique symbol;
+export type SetupReturnError<Message extends string> = {
+  readonly [SETUP_RETURN_ERROR]: Message;
+};
+
+type ExactSetupReturn<S> = S extends TemplateMarkup
+  ? S
+  : S & {
+      [K in Exclude<keyof S, 'template' | 'expose'>]: SetupReturnError<'setup may return only { template } or { template, expose }'>;
+    };
+
+type SetupExposeOf<S> = S extends { expose?: unknown }
+  ? 'expose' extends keyof S
+    ? {} extends Pick<S, 'expose'>
+      ? Exclude<S['expose'], undefined>
+      : S['expose']
+    : void
+  : void;
+type SetupTemplateOf<S> = S extends TemplateMarkup
+  ? S
+  : S extends { template: infer M extends TemplateMarkup }
+    ? M
+    : never;
+
+type Primitive = string | number | boolean | bigint | symbol | null | undefined;
+
+type SyncDirectiveSetupReturn =
+  | Primitive
+  | void
+  | (object & {
+      readonly then?: Primitive | (object & { readonly call?: never });
+    });
 
 // With bindings
-export function component<
+export declare function component<
   B extends Record<string, ComponentBindingValue>,
-  E = void,
-  TMarkup extends TemplateMarkup = TemplateMarkup,
+  S extends SetupReturn,
   R extends HTMLElement | SVGElement = never,
 >(
   config: {
     bindings: B & ValidateComponentBindings<B>;
     rootNode?: ElementBinding<R>;
-    setup: (bindings: SetupBindings<B>) => SetupReturn<E, TMarkup>;
+    setup: (bindings: SetupBindings<B>) => ExactSetupReturn<S>;
     providers?: (inputs: InputsOnly<B>) => Provider[];
     style?: string;
     styleUrl?: string;
   },
-): ComponentInstance<B, E, TMarkup, StoredRoot<R>>;
+): ComponentInstance<B, SetupExposeOf<S>, SetupTemplateOf<S>, StoredRoot<R>>;
 
 // No bindings
-export function component<
-  E = void,
-  TMarkup extends TemplateMarkup = TemplateMarkup,
+export declare function component<
+  S extends SetupReturn,
   R extends HTMLElement | SVGElement = never,
 >(config: {
   bindings?: never;
   rootNode?: ElementBinding<R>;
-  setup: () => SetupReturn<E, TMarkup>;
+  setup: () => ExactSetupReturn<S>;
   providers?: () => Provider[];
   style?: string;
   styleUrl?: string;
-}): ComponentInstance<{}, E, TMarkup, StoredRoot<R>>;
-
-export function component(config: any): any {
-  return config;
-}
+}): ComponentInstance<{}, SetupExposeOf<S>, SetupTemplateOf<S>, StoredRoot<R>>;
 
 // ────────────────────────────────────────────────────────────────
-// 8. DIRECTIVE
+// 9. DIRECTIVE
 //
 // Single-call, all generics inferred:
 //   H from host, B from bindings, E from setup return.
@@ -441,16 +556,18 @@ export function component(config: any): any {
 // can bind to. setup receives bindings as the first argument and
 // { host } as the second. Like components, directives can declare
 // providers; their callback receives inputs only, not host or expose.
+// setup must be synchronous: it runs in the injection context, so an
+// async setup (a PromiseLike return) is a type error (D008).
 // ────────────────────────────────────────────────────────────────
 
 // With bindings
-export function directive<
+export declare function directive<
   H extends DirectiveHostType,
   B extends Record<string, DirectiveBindingValue>,
-  E = void,
+  E extends SyncDirectiveSetupReturn = void,
 >(config: {
   host: Ref<H | undefined>;
-  bindings: B;
+  bindings: B & ValidateDirectiveBindings<B>;
   setup: (
     bindings: SetupBindings<B>,
     context: { host: Ref<H | undefined> },
@@ -459,19 +576,21 @@ export function directive<
 }): DirectiveInstance<H, B, E>;
 
 // No bindings
-export function directive<H extends DirectiveHostType, E = void>(config: {
+export declare function directive<
+  H extends DirectiveHostType,
+  E extends SyncDirectiveSetupReturn = void,
+>(config: {
   host: Ref<H | undefined>;
   bindings?: never;
   providers?: () => Provider[];
-  setup: (bindings: {}, context: { host: Ref<H | undefined> }) => E;
+  setup: (
+    bindings: {},
+    context: { host: Ref<H | undefined> },
+  ) => E;
 }): DirectiveInstance<H, {}, E>;
 
-export function directive(config: any): any {
-  return config as any;
-}
-
 // ────────────────────────────────────────────────────────────────
-// 9. DERIVATION
+// 10. DERIVATION
 //
 // Template-scoped reactive computation. Only InputSignal bindings
 // are allowed (no host, no outputs, no models — a derivation has
@@ -483,11 +602,14 @@ export function directive(config: any): any {
 // is destroyed, recomputed (not recreated) when signal inputs
 // change. In a @for loop each iteration owns an independent
 // instance with its own injection context.
+//
+// Emulated compiler checks: ValidateDerivationBindings.
 // ────────────────────────────────────────────────────────────────
 
 declare const RESULT: unique symbol;
 
 export type DerivationInstance<B, T> = {
+  readonly [DECLARATION]: true;
   readonly [BINDINGS]: B;
   readonly [RESULT]: T;
 };
@@ -495,33 +617,25 @@ export type DerivationInstance<B, T> = {
 type ValidateDerivationBindings<
   B extends Record<string, DerivationBindingValue>,
 > = {
-  [K in keyof B]: B[K] extends InputSignal<any>
-    ? B[K] extends ModelSignal<any>
-      ? never
-      : B[K]
-    : never;
+  [K in keyof B]: B[K] extends ModelSignal<any> ? never : B[K];
 };
 
-export function derivation<
+export declare function derivation<
   B extends Record<string, DerivationBindingValue>,
   T,
 >(config: {
   bindings: B & ValidateDerivationBindings<B>;
-  setup: (bindings: B) => Signal<T>;
+  setup: (bindings: SetupBindings<B>) => Signal<T>;
 }): DerivationInstance<B, T>;
 
 // No bindings
-export function derivation<T>(config: {
+export declare function derivation<T>(config: {
   bindings?: never;
   setup: () => Signal<T>;
 }): DerivationInstance<{}, T>;
 
-export function derivation(config: any): any {
-  return config as any;
-}
-
 // ────────────────────────────────────────────────────────────────
-// 10. INJECTION TOKEN
+// 11. INJECTION TOKEN
 //
 // Branded DI tokens whose value types are derived from the token itself.
 //
@@ -590,39 +704,33 @@ interface DiTokenBaseConfig {
   multi?: never;
 }
 
-export function injectionToken<T>(
+export declare function injectionToken<T>(
   config: DiTokenWithFactoryConfig<T>,
 ): DiTokenWithFactory<T>;
-export function injectionToken<T>(
+export declare function injectionToken<T>(
   config?: DiTokenBaseConfig,
 ): DiToken<T>;
 
-export function injectionToken(_config?: any): any {
-  return {} as any;
-}
-
-export namespace injectionToken {
-  export declare function multi<T>(
+export declare namespace injectionToken {
+  function multi<T>(
     config: DiMultiTokenWithFactoryConfig<T>,
   ): DiMultiTokenWithFactory<T>;
-  export declare function multi<T>(
+  function multi<T>(
     config?: DiMultiTokenBaseConfig,
   ): DiMultiToken<T>;
 }
 
-(injectionToken as any).multi = (_config?: any) => ({} as any);
-
 // ────────────────────────────────────────────────────────────────
-// 11. INJECT
+// 12. INJECT
 //
 // Strict token-derived injection. The generic parameter is the token
 // type, not the injected value type, so inject<string>(token) is
 // rejected.
 //
 // Result mapping:
-//   inject(Component) → component expose type
-//   inject(Directive) → directive expose type
-//   (generic declarations read at their constraints, §13)
+//   inject(Component) → component expose type (undefined without expose)
+//   inject(Directive) → directive expose type (undefined without expose)
+//   (generic declarations read at their constraints, §14)
 //   inject(DiToken)   → contract Injects type
 //   inject(Class)     → class instance
 //
@@ -640,49 +748,41 @@ type StrictInjectionToken =
   | InjectionToken<any>
   | AbstractCtor<any>;
 
-// Distributes over T first, so a union of tokens maps member by member
-// (DeclarationOf<T> is not a naked type parameter).
 type InjectResult<T> = T extends unknown
-  ? DeclarationOf<T> extends ComponentInstance<any, infer E, any, any>
-    ? E
-    : DeclarationOf<T> extends DirectiveInstance<any, any, infer E>
-      ? E
-      : T extends DiTokenContract<infer V, any>
+  ? T extends AnyComponent | AnyDirective
+    ? ExposedValue<T>
+    : T extends DiTokenContract<infer V, any>
+      ? V
+      : T extends InjectionToken<infer V>
         ? V
-        : T extends InjectionToken<infer V>
+        : T extends AbstractCtor<infer V>
           ? V
-          : T extends AbstractCtor<infer V>
-            ? V
-            : never
+          : never
   : never;
 
-export function inject<const T extends StrictInjectionToken>(
+export declare function inject<T extends StrictInjectionToken>(
   token: T,
 ): InjectResult<T>;
-export function inject<const T extends StrictInjectionToken>(
+export declare function inject<T extends StrictInjectionToken>(
   token: T,
   options: InjectOptions & { optional?: false },
 ): InjectResult<T>;
-export function inject<const T extends StrictInjectionToken>(
+export declare function inject<T extends StrictInjectionToken>(
   token: T,
   options: InjectOptions & { optional: true },
 ): InjectResult<T> | null;
-export function inject(token: HostAttributeToken): string;
-export function inject(
+export declare function inject(token: HostAttributeToken): string;
+export declare function inject(
   token: HostAttributeToken,
   options: { optional: true },
 ): string | null;
-export function inject(
+export declare function inject(
   token: HostAttributeToken,
   options: { optional: false },
 ): string;
 
-export function inject(_token: any): any {
-  return {} as any;
-}
-
 // ────────────────────────────────────────────────────────────────
-// 12. PROVIDE
+// 13. PROVIDE
 //
 // Provider factory helper with token-derived return typing.
 //
@@ -715,31 +815,25 @@ type DiTokenWithAnyFactory = DiTokenContract<any, any> & {
   readonly [TOKEN_WITH_FACTORY]: true;
 };
 
-type DefaultProviderToken = DiTokenWithAnyFactory;
-
 type ExplicitProviderToken =
   | DiTokenContract<any, any>
   | InjectionToken<any>
   | AbstractCtor<any>;
 
-export function provide<const T extends DefaultProviderToken>(
+export declare function provide<T extends DiTokenWithAnyFactory>(
   token: T,
 ): Provider;
-export function provide<const T extends ExplicitProviderToken>(
+export declare function provide<T extends ExplicitProviderToken>(
   token: T,
   factory: () => ProvideValue<T>,
 ): Provider;
 
-export function provide(_token: any, _factory?: any): any {
-  return {} as any;
-}
-
 // ────────────────────────────────────────────────────────────────
-// 13. GENERIC DECLARATION
+// 14. GENERIC DECLARATION
 //
 // generic(<T extends C>() => component({ ... })) declares a generic
 // component; directive(...) and derivation(...) work the same way. The
-// inner call is an ordinary declaration: every rule of §7–§9 applies to
+// inner call is an ordinary declaration: every rule of §8–§10 applies to
 // it unchanged, and T is in scope everywhere inside it (bindings, setup,
 // expose, providers' inputs, a directive's host).
 //
@@ -755,32 +849,25 @@ export function provide(_token: any, _factory?: any): any {
 // An uninstantiated generic (ref<typeof Select>()) reads at T's
 // constraint. At template use sites the type checker instantiates T by
 // inference from the bound bindings.
+//
+// Keeping the factory's call signature is what makes `typeof Select<User>`
+// work, but it also lets `Select<User>()` type-check. TypeScript cannot strip
+// a generic call signature while preserving it for instantiation, so calling a
+// generic declaration is rejected by the compiler (D008), not by these types.
 // ────────────────────────────────────────────────────────────────
 
 declare const GENERIC: unique symbol;
-
-// Every declaration carries BINDINGS. The constraint names nothing else on
-// purpose: a constraint mentioning ComponentInstance<..., any> would become
-// the contextual return type of the inner call and infer its root as any.
-type Declaration = { readonly [BINDINGS]: unknown };
 
 export type GenericDeclaration<F extends () => Declaration> = F & {
   readonly [GENERIC]: true;
 };
 
-// The declaration a (possibly generic) declaration stands for: the inner
-// declaration for a generic one (instantiated, or at the constraint), the
-// declaration itself otherwise.
 export type DeclarationOf<T> = T extends { readonly [GENERIC]: true }
   ? T extends () => infer D
     ? D
     : never
   : T;
 
-export function generic<F extends () => Declaration>(
+export declare function generic<F extends () => Declaration>(
   factory: F,
 ): GenericDeclaration<F>;
-
-export function generic(factory: any): any {
-  return factory;
-}

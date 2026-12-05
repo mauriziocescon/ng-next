@@ -530,7 +530,7 @@ import { directive, ref, input, output, inject, DestroyRef, RootNode } from '@an
 export const autoDismiss = directive({
   host: ref<RootNode>(),
   bindings: {
-    delay: input<number>(3000),
+    delay: input(3000),
     dismissed: output<void>(),
   },
   setup: ({ delay, dismissed }) => {
@@ -609,9 +609,9 @@ export const Button = component({
   rootNode: element<HTMLButtonElement>(),
   bindings: {
     type: input<'button' | 'submit' | 'reset'>('button'),
-    class: input<string>(''),
-    style: input<string>(''),
-    disabled: input<boolean>(false),
+    class: input(''),
+    style: input(''),
+    disabled: input(false),
     click: output<void>(),
     children: fragment.required<() => void>(),
   },
@@ -1043,7 +1043,7 @@ import { DatePipe } from '@angular/common';
 const dateFmt = derivation({
   bindings: {
     value: input.required<Date>(),
-    format: input<string>('short'),
+    format: input('short'),
   },
   setup: ({ value, format }) => {
     const pipe = new DatePipe(inject(LOCALE_ID));

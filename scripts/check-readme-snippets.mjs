@@ -32,12 +32,12 @@ const OUT = join(ROOT, 'node_modules', '.readme-snippets');
 const DSL = [
   'component', 'directive', 'derivation', 'fragment', 'element',
   'ref', 'refMany', 'inject', 'provide', 'injectionToken',
-  'RootNode', 'isRootNode',
+  'RootNode', 'isRootNode', 'input', 'model',
 ];
 
 /** Always available, so blocks that omit their imports still compile. */
 const CORE = [
-  'signal', 'computed', 'linkedSignal', 'input', 'model', 'output',
+  'signal', 'computed', 'linkedSignal', 'output',
   'afterNextRender', 'afterRenderEffect', 'DestroyRef', 'Renderer2',
   'LOCALE_ID', 'InjectionToken',
 ];
