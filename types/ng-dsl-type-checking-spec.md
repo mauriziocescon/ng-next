@@ -1426,6 +1426,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D001 | Resolution | Unresolved identifier in template expression (mapped TS diagnostic, §2) | Error |
 | D002 | Resolution | Unresolved reference: element tag (neither intrinsic nor in scope), `use:` directive name, or `@derive` derivation name | Error |
 | D003 | Resolution | Reference resolves to the wrong kind (tag that is not a component, `use:` target that is not a directive, `@derive` target that is not a derivation) | Error |
+| D045 | Resolution | Browser host global used in a template expression (§1); write `globalThis.x` | Error |
 | D004 | Declaration | Declaration primitive not written directly in its slot: `input()`/`output()`/`model()`/`fragment()` outside an inline `bindings` object literal; `bindings` not an object literal (reference, shorthand, spread, computed key; `satisfies` is allowed); `rootNode` not a direct `element<T>()` call; `host` not a direct `ref<H>()` call; fragment type argument missing or not an inline `(p: T, ...) => void` signature | Error |
 | D005 | Declaration | Reserved `children` binding is not a `FragmentBinding<() => void>` | Error |
 | D006 | Declaration | Reserved `ref` binding declared on a component | Error |
@@ -1467,7 +1468,6 @@ constraint as fallback, is the only instantiation at use sites.
 | D042 | Root node | a native-element `rootNode` is declared but the root node is a block construct: a control-flow block (`@if`/`@for`/`@switch`), a `@defer` block, or a `@boundary` block | Error |
 | D043 | Root node | a native-element `rootNode` is declared but the root node is not a native element | Error |
 | D044 | Root node | The actual native root element type is not assignable to the declared `rootNode` type | Error |
-| D045 | Resolution | Browser host global used in a template expression (§1); write `globalThis.x` | Error |
 
 ### 13.1 Diagnostic Examples
 
