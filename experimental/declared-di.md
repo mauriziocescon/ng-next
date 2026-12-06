@@ -7,9 +7,13 @@ is statically known.
 
 > Status: proposal. This would replace `injectionToken`, `inject`, and `provide`
 > in `types/ng-types.ts` §11–§13 and the readme's DI section; it is not
-> implemented. Template checking in `types/ng-dsl-type-checking-spec.md` is
-> unchanged except where §7 adds rules. `MUST` and `MUST NOT` below identify
-> required behavior.
+> implemented. It also extends the component, directive, and derivation
+> signatures in `types/ng-types.ts` §8–§10 with `injects`, and supersedes the
+> DI-specific provider rules in `types/ng-dsl-type-checking-spec.md` as described
+> in §7. The existing readme, types, and experimental runtime sketches still
+> describe the baseline API. Fragment resolution and fragment-related `requires`
+> checking remain open design questions; §§5 and 7 are provisional on those
+> points. `MUST` and `MUST NOT` below identify required behavior.
 
 ## 1. Surface
 
@@ -19,7 +23,7 @@ service<T>()                      // abstract service: bootstrap must provide it
 service.multi<T>()                // contributions collected into T[] (bootstrap only)
 
 context({ injects?, setup? })     // tree-scoped; setup is the default factory
-context<T>()                      // abstract context: every provide supplies a factory
+context<T>()                      // abstract context: provide a factory or implementation
 
 provide(X)                        // context: a new instance here, using its setup
 provide(X, Impl)                  // a compatible service/context replaces X
@@ -141,8 +145,8 @@ instance, which lives as long as that point:
 |:---|:---|:---|
 | Bootstrap `providers` | Application | The whole tree |
 | Route `providers` | While a route in that subtree is active | The route's component subtree and child routes |
-| Component `providers` | Component instance | The component's own `injects` and its template subtree |
-| Directive `providers` | Directive instance | The host element's subtree |
+| Component `providers` | Component instance | The component itself, same-node directives, and its template subtree |
+| Directive `providers` | Directive instance | The directive itself, same-node declarations, and the host element's subtree |
 | `overlay.open` / `createComponent` `providers` | The created view | The created view |
 
 - A context's `injects` MAY name services and contexts.
@@ -162,7 +166,8 @@ export const NavLevel = context<NavLevelValue>({
 });
 ```
 
-- `provide(C)` on an abstract context is an error. Supply a factory.
+- `provide(C)` on an abstract context is an error. Supply a factory or a concrete
+  context implementation.
 - Reactivity comes from the value's contents (signals), not from re-providing.
   A factory runs once per provision point; input-driven providers pass signals:
 
@@ -204,14 +209,40 @@ is not supported; use `optional(X)` or a service exposing a lazy getter.
 
 ## 5. Resolution
 
-A component's `injects` resolve in this order; the first match wins:
+Services always resolve from the application's service registry: an explicit
+bootstrap binding wins over the service's own `setup`. A service's dependencies
+resolve there too, regardless of which declaration first requests it.
+
+A component's or directive's context `injects` resolve in this order; the first
+match wins:
 
 1. its own `providers`;
 2. providers of directives on the same element;
 3. ancestor components and directives along the render tree;
 4. route `providers`, innermost first;
 5. bootstrap `providers`;
-6. for services only: the service's own `setup`.
+
+For a directive, step 1 is its own `providers`; step 2 includes the component
+and other directives on its host node. A derivation starts at its enclosing
+template location and has no providers of its own.
+
+A context MUST NOT be registered more than once on the same logical host node,
+including across a component and its directives. For a native-root component,
+this includes both call-site directives and directives on its native root.
+Conflicts are errors, so lookup never depends on directive setup order. A
+context's `parent` lookup skips the entire current host node and starts at its
+ancestor; route and bootstrap provision points similarly start outside their
+own scope.
+
+The provider layout for the whole host node MUST be known before dependency
+resolution. Before a provider is instantiated, its declaring component or
+directive's inputs MUST be seeded and its provider callback completed. Lookup
+MUST NOT treat a known but not-yet-ready provider as absent or fall back to an
+ancestor. Creation follows these prerequisites; a dependency on unfinished
+setup needed to compute an input seed is an initialization-cycle error. This
+also covers root-local directive inputs that capture component setup locals.
+Provider callbacks retain the baseline inputs-only, synchronous,
+once-per-instance contract, without injection context or reactive tracking.
 
 Fragments resolve at their **definition site**, not where they are rendered.
 This keeps Angular's existing behavior for `ng-template` and keeps resolution
@@ -220,24 +251,39 @@ statically determinable.
 `provide(X, Impl)` requires `Impl` to be the same kind as `X` and its value to be
 assignable to `X`'s value. For `service.multi<T>()`, each contribution's value
 MUST be assignable to `T`; the collected value is `T[]`.
+The selected implementation supplies its own declared `injects`; `X`'s default
+factory and dependencies are not also run. A service replacement resolves
+`Impl` through the application registry and shares its cached instance. A
+context replacement uses `Impl`'s default factory at `X`'s provision point,
+requires `Impl` to have a `setup`, and does not also register the `Impl` token.
+Its setup's `parent` is the nearest ancestor instance of `Impl`, preserving
+that setup's declared parent type.
 `provide(X, (deps) => value)` receives exactly `X`'s declared `injects`.
 Providing the same context twice at one provision point is an error.
+Duplicate bindings for a non-multi service in the effective bootstrap list are
+also errors; a test harness replaces the selected binding before graph checking.
 
 ## 6. Lifetime and the implicit owner
 
 Every instance is destroyed with its provision point: services with the
 application, contexts with their bootstrap, route, component, directive, or
 created view. Destruction MUST dispose effects and subscriptions owned by the
-instance's `setup`.
+instance's `setup` or custom provider factory.
 
-The framework keeps an implicit lifecycle owner during `setup`, so `effect`,
+The framework keeps an implicit lifecycle owner during synchronous execution of
+`setup` and custom provider factories, so `effect`,
 `toSignal`, `takeUntilDestroyed`, `afterRenderEffect`, and `resource` keep
 working without arguments. This owner never selects a dependency; it only ties
-cleanup to the instance's lifetime.
+cleanup to the instance's lifetime. A factory runs under the owner of its
+provision point, never the owner of whichever consumer first requests it.
+Each multi factory contribution uses the application lifetime. Resolving a
+dependency temporarily enters that dependency's owner and restores the previous
+owner on return. Provider-list callbacks do not establish this owner.
 
 `onDestroy(fn)` replaces `DestroyRef`. Like `effect`, it MUST be called during
-`setup` and registers `fn` with the implicit owner; a directive's cleanup runs
-when the directive is destroyed, even if its host survives.
+`setup` or a custom provider factory and registers `fn` with the implicit owner;
+a directive's cleanup runs when the directive is destroyed, even if its host
+survives.
 
 The graph does not track values after injection. A service method that stores a
 context value it received as an argument, or a dialog outliving the page that
@@ -252,18 +298,45 @@ Static, per file:
 - a service injecting a context; a service in component, directive, or route
   `providers`;
 - `provide(C)` on an abstract context; incompatible `provide(X, Impl)`;
-  factory parameters not matching `X`'s `injects`;
-- cycles among services and contexts, including a context naming itself.
+  a context implementation without a default factory; factory parameters not
+  matching `X`'s `injects`;
+- a context naming itself in `injects`; cycles provable within the file;
+- duplicate context registrations within a declaration or on a statically
+  known host node.
 
 Static, per entry point:
 
-- abstract services not provided at bootstrap;
+- abstract services reachable in the effective graph but not provided at
+  bootstrap;
+- duplicate non-multi service bindings; context conflicts on host nodes after
+  combining component, root-local, and call-site directive registrations;
+- cycles in the effective dependency graph after selecting bootstrap/test
+  bindings, context implementations, and multi contributions;
 - `overlay.open` / `createComponent` / test harness `providers` missing a
   context the target requires (typed via `requires`, below).
 
+The effective graph includes the selected implementation's dependencies for
+`provide(X, Impl)`, and `X`'s declared dependencies for a custom factory. Context
+edges resolve at their actual provision points; repeated declarations at
+different points are distinct instances. For example, an abstract service `A`,
+a service `B` injecting `A`, and `provide(A, B)` form a cycle even though their
+declarations alone are acyclic. Whole-graph checking MUST catch it. Optional
+dependencies still participate in cycle checking when a binding is present.
+
+For this experiment, `PROVIDERS-STATIC` (D007) retains its inline callback,
+array-literal, fixed registration count/order, and inputs-only requirements.
+Its accepted tokens become module-level `service`/`context` declarations in
+place of class and injection-token declarations. The second argument may be a
+direct implementation reference as well as a factory; the selected form and
+implementation identity MUST be statically known. Factories remain ordinary
+TypeScript and may capture input signals. The `bindings`, `rootNode`, `host`,
+and template-return rules are unchanged. The additional `injects` shape and
+setup-argument rules are defined in §4.
+
 Path check — a context injected but not provided on some path to the
-declaration. `optional(C)` edges never fail the check; they resolve to
-`undefined`. It is static when three conditions hold:
+declaration. A missing `optional(C)` resolves to `undefined` instead of failing
+the check. If `C` is provided, its dependencies are still checked. It is static
+when three conditions hold:
 
 1. fragments resolve at their definition site (§5);
 2. route configuration is a literal, with lazy routes using literal `import()`
@@ -314,7 +387,7 @@ requires  OrdersStore
 | `inject(ParentComponent)` / `inject(Directive)` | a context provided by the parent |
 | Functional guard / interceptor calling `inject()` | a service whose value is the function |
 | `Injector` / `runInInjectionContext` | not supported |
-| `DestroyRef` | `onDestroy(fn)` during `setup` (§6) |
+| `DestroyRef` | `onDestroy(fn)` during `setup` or a custom provider factory (§6) |
 | `ElementRef` | `host` in a directive's `setup` |
 | `ChangeDetectorRef`, `ViewContainerRef`, `Renderer2` | not needed with signals and `createComponent` |
 
@@ -348,6 +421,9 @@ Lost or reduced, compared with current Angular:
 | Service listed in component or route `providers` | Static error |
 | Abstract service not provided at bootstrap | Static error naming the entry point |
 | Component provides and injects the same context | Receives its own instance |
+| Directive provides and injects a context | Receives its own instance; peers can resolve it after all registrations are published |
+| Component and/or directives provide the same context on one host node | Static error, including combined call-site and native-root directives |
+| A provider needs an input seed that depends on setup waiting for that provider | Initialization-cycle error; no fallback to an ancestor provider |
 | Context reads `parent` | The nearest instance above its provision point, or `undefined` |
 | Context names itself in `injects` | Static error |
 | Nested providers of the same context | Nearest provider wins |
@@ -357,4 +433,7 @@ Lost or reduced, compared with current Angular:
 | Input-driven provider, input changes | Factory not re-run; signal contents update |
 | `@if` view destroyed and recreated | Context instances and their effects disposed; fresh instances created |
 | `multi` contributions | Collected in bootstrap order; `[]` when none |
+| `provide(A, B)` where service `B` injects `A` | Entry-point cycle error after applying bindings |
+| Service replacement and direct injection of its implementation | Same cached implementation instance |
+| Custom provider factory creates an effect or registers `onDestroy` | Cleanup follows the provider's provision point, independent of its first consumer |
 | Missing context with the path check disabled | Dev-mode error at creation, naming the path |
