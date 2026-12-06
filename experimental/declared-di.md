@@ -25,11 +25,11 @@ provide(X)                        // context: a new instance here, using its set
 provide(X, Impl)                  // a compatible service/context replaces X
 provide(X, (deps) => value)       // custom factory; receives X's declared injects
 optional(X)                       // in injects: value | undefined
-context.self                      // in a context's injects: the parent instance
 ```
 
 Components, directives, and derivations receive resolved values as the second
-`setup` argument; services and contexts receive them as the first:
+`setup` argument; services and contexts receive them as the first. A context
+also receives `{ parent }` as the second (§3):
 
 ```ts
 import { component, directive, context, service, provide, signal, ref, afterRenderEffect } from '@angular/core';
@@ -147,15 +147,18 @@ instance, which lives as long as that point:
 
 - A context's `injects` MAY name services and contexts.
 - A context's `injects` resolve from its provision point, so other contexts in
-  the same `providers` list are visible (cycles are errors). A context
-  injecting `context.self` receives the nearest parent instance of itself,
-  which is how recursive structures work without `skipSelf`. A context cannot
-  name itself directly, because its `const` is not yet initialized:
+  the same `providers` list are visible (cycles are errors).
+- A context's `setup` receives `{ parent }` as its second argument: the
+  nearest instance of the same context above the provision point, or
+  `undefined`. This is how recursive structures work without `skipSelf`. A
+  context MUST NOT name itself in `injects`. Because the value type depends on
+  itself, it is given as a type argument:
 
 ```ts
-export const NavLevel = context({
-  injects: { parent: optional(context.self) },
-  setup: ({ parent }) => ({ depth: (parent?.depth ?? 0) + 1 }),
+type NavLevelValue = { depth: number };
+
+export const NavLevel = context<NavLevelValue>({
+  setup: (_, { parent }) => ({ depth: (parent?.depth ?? 0) + 1 }),
 });
 ```
 
@@ -173,8 +176,8 @@ Parent-child coordination that today uses `inject(ParentComponent)` or
 ## 4. Declaring dependencies
 
 `injects` MUST be an inline object literal. Each value MUST be a direct
-reference to a module-level `service`/`context` declaration, `context.self`
-(contexts only), or `optional(X)` of one. The referenced declaration MUST be
+reference to a module-level `service`/`context` declaration, or `optional(X)`
+of one. The referenced declaration MUST be
 initialized first: declared earlier in the module, or imported. Spreads,
 computed keys, references, and conditional values are unsupported. This mirrors
 the static rule for `bindings` (D004).
@@ -184,7 +187,7 @@ the static rule for `bindings` (D004).
 | `component` | Resolved `injects` |
 | `directive` | `{ host, ...injects }`; an `injects` key named `host` is an error |
 | `derivation` | Resolved `injects` |
-| `service` / `context` | Resolved `injects` (first argument; they have no bindings) |
+| `service` / `context` | Resolved `injects` as the first argument (they have no bindings); a context's second is `{ parent }` |
 
 `inject()` MUST NOT exist as a user-facing API. Code that needs a dependency is
 either a declaration with `injects` or receives the value as an argument:
@@ -250,7 +253,7 @@ Static, per file:
   `providers`;
 - `provide(C)` on an abstract context; incompatible `provide(X, Impl)`;
   factory parameters not matching `X`'s `injects`;
-- cycles among services and contexts.
+- cycles among services and contexts, including a context naming itself.
 
 Static, per entry point:
 
@@ -306,7 +309,7 @@ requires  OrdersStore
 | `provide(Class, () => new Class(inject(A)))` | `service`/`context` with `injects: { a: A }` |
 | `inject(X)` in setup, fields, factories, helpers | `injects: { x: X }`, or a parameter |
 | `inject(X, { optional: true })` | `optional(X)` |
-| `inject(X, { skipSelf: true })` | a context injecting `context.self` |
+| `inject(X, { skipSelf: true })` | `parent` in a context's `setup` |
 | `self` / `host` modifiers | not supported |
 | `inject(ParentComponent)` / `inject(Directive)` | a context provided by the parent |
 | Functional guard / interceptor calling `inject()` | a service whose value is the function |
@@ -345,7 +348,8 @@ Lost or reduced, compared with current Angular:
 | Service listed in component or route `providers` | Static error |
 | Abstract service not provided at bootstrap | Static error naming the entry point |
 | Component provides and injects the same context | Receives its own instance |
-| Context injects `context.self` | Receives the parent instance, or `undefined` with `optional` |
+| Context reads `parent` | The nearest instance above its provision point, or `undefined` |
+| Context names itself in `injects` | Static error |
 | Nested providers of the same context | Nearest provider wins |
 | Fragment rendered by another component | Resolves contexts at its definition site |
 | Route `providers` with child routes | One instance shared by child routes; destroyed when the subtree deactivates |
