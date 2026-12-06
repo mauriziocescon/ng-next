@@ -122,7 +122,7 @@ export const UserDetail = component({
 });
 ```
 
-Lexical scoping resolves: template → setup → file-level imports (functions, constants, enums, interfaces) → global.
+Lexical scoping resolves: template → setup → file-level imports (functions, constants, enums, interfaces) → JS built-ins (browser globals via `globalThis`).
 
 ```ts
 import { component } from '@angular/core';
