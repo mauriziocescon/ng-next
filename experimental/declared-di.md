@@ -25,9 +25,11 @@ provide(X)                        // context: a new instance here, using its set
 provide(X, Impl)                  // a compatible service/context replaces X
 provide(X, (deps) => value)       // custom factory; receives X's declared injects
 optional(X)                       // in injects: value | undefined
+context.self                      // in a context's injects: the parent instance
 ```
 
-Declarations receive resolved values as the second `setup` argument:
+Components, directives, and derivations receive resolved values as the second
+`setup` argument; services and contexts receive them as the first:
 
 ```ts
 import { component, directive, context, service, provide, signal, ref, afterRenderEffect } from '@angular/core';
@@ -146,12 +148,13 @@ instance, which lives as long as that point:
 - A context's `injects` MAY name services and contexts.
 - A context's `injects` resolve from its provision point, so other contexts in
   the same `providers` list are visible (cycles are errors). A context
-  injecting itself receives the parent instance instead, which is how recursive
-  structures work without `skipSelf`:
+  injecting `context.self` receives the nearest parent instance of itself,
+  which is how recursive structures work without `skipSelf`. A context cannot
+  name itself directly, because its `const` is not yet initialized:
 
 ```ts
 export const NavLevel = context({
-  injects: { parent: optional(NavLevel) },
+  injects: { parent: optional(context.self) },
   setup: ({ parent }) => ({ depth: (parent?.depth ?? 0) + 1 }),
 });
 ```
@@ -170,9 +173,11 @@ Parent-child coordination that today uses `inject(ParentComponent)` or
 ## 4. Declaring dependencies
 
 `injects` MUST be an inline object literal. Each value MUST be a direct
-reference to a module-level `service`/`context` declaration, or `optional(X)`
-of one. Spreads, computed keys, references, and conditional values are
-unsupported. This mirrors the static rule for `bindings` (D004).
+reference to a module-level `service`/`context` declaration, `context.self`
+(contexts only), or `optional(X)` of one. The referenced declaration MUST be
+initialized first: declared earlier in the module, or imported. Spreads,
+computed keys, references, and conditional values are unsupported. This mirrors
+the static rule for `bindings` (D004).
 
 | Declaration | Second `setup` argument |
 |:---|:---|
@@ -210,9 +215,10 @@ This keeps Angular's existing behavior for `ng-template` and keeps resolution
 statically determinable.
 
 `provide(X, Impl)` requires `Impl` to be the same kind as `X` and its value to be
-assignable to `X`'s value. `provide(X, (deps) => value)` receives exactly `X`'s
-declared `injects`. Providing the same context twice at one provision point is
-an error.
+assignable to `X`'s value. For `service.multi<T>()`, each contribution's value
+MUST be assignable to `T`; the collected value is `T[]`.
+`provide(X, (deps) => value)` receives exactly `X`'s declared `injects`.
+Providing the same context twice at one provision point is an error.
 
 ## 6. Lifetime and the implicit owner
 
@@ -225,6 +231,10 @@ The framework keeps an implicit lifecycle owner during `setup`, so `effect`,
 `toSignal`, `takeUntilDestroyed`, `afterRenderEffect`, and `resource` keep
 working without arguments. This owner never selects a dependency; it only ties
 cleanup to the instance's lifetime.
+
+`onDestroy(fn)` replaces `DestroyRef`. Like `effect`, it MUST be called during
+`setup` and registers `fn` with the implicit owner; a directive's cleanup runs
+when the directive is destroyed, even if its host survives.
 
 The graph does not track values after injection. A service method that stores a
 context value it received as an argument, or a dialog outliving the page that
@@ -249,7 +259,8 @@ Static, per entry point:
   context the target requires (typed via `requires`, below).
 
 Path check — a context injected but not provided on some path to the
-declaration. It is static when three conditions hold:
+declaration. `optional(C)` edges never fail the check; they resolve to
+`undefined`. It is static when three conditions hold:
 
 1. fragments resolve at their definition site (§5);
 2. route configuration is a literal, with lazy routes using literal `import()`
@@ -272,8 +283,9 @@ Fix: add provide(Counter) to OrdersPage or one of its ancestors
 
 Diagnostic codes remain to be assigned.
 
-**Contract card.** `requires` is the set of contexts a declaration injects,
-directly or through its template subtree, minus those provided along the way.
+**Contract card.** `requires` is the set of contexts injected, without
+`optional`, by the declaration, its template subtree, or the contexts it
+provides, minus those provided along the way.
 Services never appear: they are always available.
 
 ```
@@ -294,11 +306,14 @@ requires  OrdersStore
 | `provide(Class, () => new Class(inject(A)))` | `service`/`context` with `injects: { a: A }` |
 | `inject(X)` in setup, fields, factories, helpers | `injects: { x: X }`, or a parameter |
 | `inject(X, { optional: true })` | `optional(X)` |
-| `inject(X, { skipSelf: true })` | a context injecting itself |
+| `inject(X, { skipSelf: true })` | a context injecting `context.self` |
 | `self` / `host` modifiers | not supported |
 | `inject(ParentComponent)` / `inject(Directive)` | a context provided by the parent |
 | Functional guard / interceptor calling `inject()` | a service whose value is the function |
 | `Injector` / `runInInjectionContext` | not supported |
+| `DestroyRef` | `onDestroy(fn)` during `setup` (§6) |
+| `ElementRef` | `host` in a directive's `setup` |
+| `ChangeDetectorRef`, `ViewContainerRef`, `Renderer2` | not needed with signals and `createComponent` |
 
 ## 9. Prior art and trade-offs
 
@@ -330,7 +345,7 @@ Lost or reduced, compared with current Angular:
 | Service listed in component or route `providers` | Static error |
 | Abstract service not provided at bootstrap | Static error naming the entry point |
 | Component provides and injects the same context | Receives its own instance |
-| Context injects itself | Receives the parent instance, or `undefined` with `optional` |
+| Context injects `context.self` | Receives the parent instance, or `undefined` with `optional` |
 | Nested providers of the same context | Nearest provider wins |
 | Fragment rendered by another component | Resolves contexts at its definition site |
 | Route `providers` with child routes | One instance shared by child routes; destroyed when the subtree deactivates |
