@@ -30,36 +30,65 @@ optional(X)                       // in injects: value | undefined
 Declarations receive resolved values as the second `setup` argument:
 
 ```ts
-import { component, directive, context, service, provide, input, output, fragment, ref } from '@angular/core';
+import { component, directive, context, service, provide, signal, ref, afterRenderEffect } from '@angular/core';
 
-export const Api = service({
-  injects: { http: Http, config: AppConfig },
-  setup: ({ http, config }) => ({
-    orders: () => http.get<Order[]>(`${config.apiUrl}/orders`),
+// Service: one instance for the whole app.
+export const Logger = service({
+  setup: () => ({
+    log: (msg: string) => console.log(msg),
   }),
 });
 
-export const FormState = context({
-  setup: () => {
-    const fields = new Map<string, WritableSignal<string>>();
-    return { field: (n: string) => fields.get(n) ?? fields.set(n, signal('')).get(n)! };
+// Context: one instance per place that provides it.
+export const Counter = context({
+  injects: { logger: Logger },
+  setup: ({ logger }) => {
+    const count = signal(0);
+    return {
+      count,
+      increment: () => {
+        count.update((c) => c + 1);
+        logger.log(`count is ${count()}`);
+      },
+    };
   },
 });
 
-export const Form = component({
-  bindings: { children: fragment.required<() => void>() },
-  providers: () => [provide(FormState)],          // one instance per <Form>
-  injects: { form: FormState },                   // its own instance
-  setup: ({ children }, { form }) => @{ <form>@render(children)</form> },
+// Directive: shows the count as a tooltip on its host element.
+// Gets the Counter from the nearest ancestor that provides one.
+export const countTitle = directive({
+  host: ref<HTMLElement>(),
+  injects: { counter: Counter },
+  setup: (_, { host, counter }) => {
+    afterRenderEffect(() => {
+      const el = host();
+      if (el) el.title = `Count: ${counter.count()}`;
+    });
+  },
 });
 
-export const field = directive({
-  host: ref<HTMLInputElement>(),
-  bindings: { name: input.required<string>() },
-  injects: { form: FormState },                   // the nearest <Form>'s instance
-  setup: ({ name }, { host, form }) => { /** ... **/ },
+// Component: also gets the Counter from the nearest ancestor that provides one.
+export const IncrementButton = component({
+  injects: { counter: Counter },
+  setup: (_, { counter }) => @{
+    <button use:countTitle() on:click={() => counter.increment()}>+1</button>
+  },
+});
+
+// Creates a new Counter for each <CounterPanel>, and uses that instance itself.
+export const CounterPanel = component({
+  providers: () => [provide(Counter)],
+  injects: { counter: Counter },
+  setup: (_, { counter }) => @{
+    <p>Count: {counter.count()}</p>
+    <IncrementButton />
+  },
 });
 ```
+
+Two `<CounterPanel>`s on a page each have their own `Counter`, and both share
+the same `Logger`. The `countTitle` directive inside each panel sees that
+panel's `Counter`, and receives it next to `host` as `{ host, counter }`.
 
 `injects` is data, not code: it states what a declaration needs. `providers`
 remains a function because it receives inputs and builds values.
@@ -157,7 +186,7 @@ either a declaration with `injects` or receives the value as an argument:
 
 ```ts
 // helpers take dependencies as parameters
-function createOrdersStore(api: ValueOf<typeof Api>) { /** ... **/ }
+function logAll(logger: ValueOf<typeof Logger>, msgs: string[]) { /** ... **/ }
 ```
 
 `ValueOf<typeof X>` names the value type of a service or context.
@@ -236,9 +265,9 @@ mode when the declaration is created, reporting the path.
 Errors name the shortest failing path and a fix:
 
 ```
-FormState is not provided on path
-App → Shell → (route 'orders') → OrdersPage → <input use:field>
-Fix: wrap in <Form>…</Form>, or provide(FormState) in OrdersPage
+Counter is not provided on path
+App → Shell → (route 'orders') → OrdersPage → <IncrementButton>
+Fix: add provide(Counter) to OrdersPage or one of its ancestors
 ```
 
 Diagnostic codes remain to be assigned.
