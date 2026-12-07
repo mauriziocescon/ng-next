@@ -360,8 +360,11 @@ Fix: add provide(Counter) to OrdersPage or one of its ancestors
 Diagnostic codes remain to be assigned.
 
 **Contract card.** `requires` is the set of contexts injected, without
-`optional`, by the declaration, its template subtree, or the contexts it
-provides, minus those provided along the way.
+`optional`, by the declaration, its template subtree, or the factories selected
+for the contexts it provides, minus those provided along the way. A selected
+factory's dependencies are the implementation's `injects` for
+`provide(X, Impl)`, and `X`'s `injects` for `provide(X)` or a custom factory,
+as in the effective graph above.
 Services never appear: they are always available.
 
 ```
