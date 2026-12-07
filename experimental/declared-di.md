@@ -256,8 +256,13 @@ factory and dependencies are not also run. A service replacement resolves
 `Impl` through the application registry and shares its cached instance. A
 context replacement uses `Impl`'s default factory at `X`'s provision point,
 requires `Impl` to have a `setup`, and does not also register the `Impl` token.
-Its setup's `parent` is the nearest ancestor instance of `Impl`, preserving
-that setup's declared parent type.
+`parent` lookup is keyed by token for `provide(C)`: the nearest ancestor
+registration of `C`, whatever factory created it. For a context replacement it
+is keyed by implementation identity: the nearest ancestor instance created by
+`Impl`'s default factory, whether registered by `provide(Impl)` or by
+`provide(Y, Impl)` for any token `Y`. Ancestor instances of `X` created by other
+factories are skipped. This preserves that setup's declared parent type. Both
+lookups follow the host-node and scope rules above.
 `provide(X, (deps) => value)` receives exactly `X`'s declared `injects`.
 Providing the same context twice at one provision point is an error.
 Duplicate bindings for a non-multi service in the effective bootstrap list are
@@ -428,6 +433,7 @@ Lost or reduced, compared with current Angular:
 | Component and/or directives provide the same context on one host node | Static error, including combined call-site and native-root directives |
 | A provider needs an input seed that depends on setup waiting for that provider | Initialization-cycle error; no fallback to an ancestor provider |
 | Context reads `parent` | The nearest instance above its provision point, or `undefined` |
+| Nested `provide(X, Impl)` reads `parent` | The nearest ancestor instance created by `Impl`'s default factory, under any token; ancestor `X` instances from other factories are skipped |
 | Context names itself in `injects` | Static error |
 | Nested providers of the same context | Nearest provider wins |
 | Fragment rendered by another component | Resolves contexts at its definition site |
