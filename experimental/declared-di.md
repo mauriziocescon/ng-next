@@ -153,8 +153,8 @@ instance, which lives as long as that point:
 - A context's `injects` resolve from its provision point, so other contexts in
   the same `providers` list are visible (cycles are errors).
 - A context's `setup` receives `{ parent }` as its second argument: the
-  nearest instance of the same context above the provision point, or
-  `undefined`. This is how recursive structures work without `skipSelf`. A
+  nearest instance of the same context above the provision point (matching
+  rules in §5), or `undefined`. This is how recursive structures work without `skipSelf`. A
   context MUST NOT name itself in `injects`. Because the value type depends on
   itself, it is given as a type argument:
 
@@ -217,22 +217,19 @@ A component's or directive's context `injects` resolve in this order; the first
 match wins:
 
 1. its own `providers`;
-2. providers of directives on the same element;
+2. providers of the other declarations on the same host node (the component
+   and its directives);
 3. ancestor components and directives along the render tree;
 4. route `providers`, innermost first;
-5. bootstrap `providers`;
+5. bootstrap `providers`.
 
-For a directive, step 1 is its own `providers`; step 2 includes the component
-and other directives on its host node. A derivation starts at its enclosing
-template location and has no providers of its own.
+A derivation starts at its enclosing template location and has no providers of
+its own.
 
-A context MUST NOT be registered more than once on the same logical host node,
-including across a component and its directives. For a native-root component,
-this includes both call-site directives and directives on its native root.
-Conflicts are errors, so lookup never depends on directive setup order. A
-context's `parent` lookup skips the entire current host node and starts at its
-ancestor; route and bootstrap provision points similarly start outside their
-own scope.
+A context MUST NOT be registered more than once at one provision point. For
+components and directives, that point is the whole logical host node, including
+both call-site directives and directives on a native-root component's root.
+Conflicts are errors, so lookup never depends on directive setup order.
 
 The provider layout for the whole host node MUST be known before dependency
 resolution. Before a provider is instantiated, its declaring component or
@@ -249,24 +246,28 @@ This keeps Angular's existing behavior for `ng-template` and keeps resolution
 statically determinable.
 
 `provide(X, Impl)` requires `Impl` to be the same kind as `X` and its value to be
-assignable to `X`'s value. For `service.multi<T>()`, each contribution's value
-MUST be assignable to `T`; the collected value is `T[]`.
-The selected implementation supplies its own declared `injects`; `X`'s default
-factory and dependencies are not also run. A service replacement resolves
-`Impl` through the application registry and shares its cached instance. A
-context replacement uses `Impl`'s default factory at `X`'s provision point,
-requires `Impl` to have a `setup`, and does not also register the `Impl` token.
-`parent` lookup is keyed by token for `provide(C)`: the nearest ancestor
-registration of `C`, whatever factory created it. For a context replacement it
-is keyed by implementation identity: the nearest ancestor instance created by
-`Impl`'s default factory, whether registered by `provide(Impl)` or by
-`provide(Y, Impl)` for any token `Y`. Ancestor instances of `X` created by other
-factories are skipped. This preserves that setup's declared parent type. Both
-lookups follow the host-node and scope rules above.
-`provide(X, (deps) => value)` receives exactly `X`'s declared `injects`.
-Providing the same context twice at one provision point is an error.
-Duplicate bindings for a non-multi service in the effective bootstrap list are
-also errors; a test harness replaces the selected binding before graph checking.
+assignable to `X`'s value. The selected implementation supplies its own declared
+`injects`; `X`'s default factory and dependencies are not also run. A service
+replacement resolves `Impl` through the application registry and shares its
+cached instance. A context replacement uses `Impl`'s default factory at `X`'s
+provision point, requires `Impl` to have a `setup`, and does not also register
+the `Impl` token. `provide(X)` and `provide(X, (deps) => value)` use exactly
+`X`'s declared `injects`. These are the **selected factory's dependencies**.
+
+For `service.multi<T>()`, each contribution's value MUST be assignable to `T`;
+the collected value is `T[]`. Duplicate bindings for a non-multi service in the
+effective bootstrap list are errors; a test harness replaces the selected
+binding before graph checking.
+
+`parent` (§3) lookup starts outside the current provision point: at the
+ancestor of the current host node, or outside a route's or bootstrap's own
+scope. For `provide(C)` it matches by token: the nearest ancestor registration
+of `C`, whatever factory created it. For a context replacement
+`provide(X, Impl)` it matches by implementation identity: the nearest ancestor
+instance created by `Impl`'s default factory, whether registered by
+`provide(Impl)` or by `provide(Y, Impl)` for any token `Y`. Ancestor `X`
+instances created by other factories are skipped. This preserves that setup's
+declared parent type.
 
 ## 6. Lifetime and the implicit owner
 
@@ -320,8 +321,7 @@ Static, per entry point:
 - `overlay.open` / `createComponent` / test harness `providers` missing a
   context the target requires (typed via `requires`, below).
 
-The effective graph includes the selected implementation's dependencies for
-`provide(X, Impl)`, and `X`'s declared dependencies for a custom factory. Context
+The effective graph uses each selected factory's dependencies (§5). Context
 edges resolve at their actual provision points; repeated declarations at
 different points are distinct instances. For example, an abstract service `A`,
 a service `B` injecting `A`, and `provide(A, B)` form a cycle even though their
@@ -365,12 +365,9 @@ Fix: add provide(Counter) to OrdersPage or one of its ancestors
 Diagnostic codes remain to be assigned.
 
 **Contract card.** `requires` is the set of contexts injected, without
-`optional`, by the declaration, its template subtree, or the factories selected
-for the contexts it provides, minus those provided along the way. A selected
-factory's dependencies are the implementation's `injects` for
-`provide(X, Impl)`, and `X`'s `injects` for `provide(X)` or a custom factory,
-as in the effective graph above.
-Services never appear: they are always available.
+`optional`, by the declaration, its template subtree, or the selected factories
+of the contexts it provides (§5), minus those provided along the way. Services
+never appear: they are always available.
 
 ```
 component OrdersPage
