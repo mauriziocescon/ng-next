@@ -1,6 +1,6 @@
 # Type Checking Judgment Specification
 
-## Angular Signal Components — Template DSL
+## `.ng` Template DSL
 
 This document defines what the **template type checker** must verify — the
 structure inside `@{ ... }` that TypeScript cannot check on its own: element and
