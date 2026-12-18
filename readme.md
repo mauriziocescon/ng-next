@@ -773,7 +773,7 @@ Cons:
 
 ## Appendix: Co-located templates in Angular via `.ng` files
 
-`tsx` does not support Angular control flow/directives today, so co-located templates likely require an Angular DSL in `*.ng` files plus some tooling support ([TypeScript 7.1 content mappers](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/#content-mappers) could cover much of the integration, though Angular-specific template parsing is still needed).
+`tsx` does not support Angular control flow/directives today, so co-located templates likely require an Angular DSL in `*.ng` files plus some tooling support ([TypeScript 7.1 content mappers](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html) could cover much of the integration, though Angular-specific template parsing is still needed).
 
 Co-locating template and logic is not just a style preference. At the component boundary, the two usually change together: a meaningful change to one often requires a change to the other.
 
