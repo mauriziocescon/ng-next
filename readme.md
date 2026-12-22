@@ -859,7 +859,9 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 
 `ref` is a special attribute, not a binding prefix — included here for completeness. Both `ref` and `children` are reserved at component level only; directives and derivations may use them as binding names (though not recommended).
 
-`prop="value"` is a static string: an attribute on native elements (≡ `attr:prop={'value'}`), an input on components (≡ `prop={'value'}`). Other types need an expression: `count={5}`, not `count="5"`.
+`prop="value"` sets a static attribute on native elements (≡ `attr:prop={'value'}` except for `class` and `style`) or a string input on components (≡ `prop={'value'}`). Other types need an expression, e.g. `count={5}`.
+
+On native elements, `class` and `style` can be static or bound. `className`, `attr:class` and `attr:style` are compile-time errors.
 
 ### Compile-time validation rules
 
@@ -868,7 +870,7 @@ Invalid bindings on native elements:
 - `<input typ="text" />` — unknown attribute
 - `<span class="..." class={...}>` — duplicate static/bound
 - `<span on:click={...} on:click={...}>` — duplicate event
-- `<div aria-label={...}>` — not a property: use `attr:aria-label={...}` or `ariaLabel={...}`
+- `<div aria-label={...}>` — the attribute is `attr:aria-label={...}` and the property is `ariaLabel={...}`
 
 Multiple `class:` and `style:` on the same element are allowed:
 

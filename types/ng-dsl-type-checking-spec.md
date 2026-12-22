@@ -378,6 +378,9 @@ which is why the DSL's `input` / `model` wrap their return types.
 
 ### 3.6 Binding Identity Constraints
 
+The checker compares native attribute, property and model names without
+prefixes or DOM alias resolution.
+
 ```
 NO-DUPLICATE-BINDINGS(node)
 ─────────────────────────────────────────────────
@@ -544,11 +547,12 @@ system rather than a `bindings` record):
 CHECK-NATIVE-TEXT-ATTR
 ─────────────────────────────────────────────────
 attr.name ∈ Attrs(tag)                                 → D010 on failure
-A static attribute is always an attribute: x="v" ≡ attr:x={'v'}.
+x="v" ≡ attr:x={'v'} except for class and style, which supply static styling.
 
 
 CHECK-NATIVE-INPUT
 ─────────────────────────────────────────────────
+input.name ≠ "className"                               → D010 otherwise
 input.name ∈ Props(H)    Props(H)[input.name] = T      → D010 if absent
   (exception: class and style, T = string)
 input.once = false                                     → D020 otherwise
@@ -562,13 +566,14 @@ attribute-to-property alias table. A hyphenated name is D010, with the hint
 CHECK-NATIVE-ATTR
 ─────────────────────────────────────────────────
 attr:name={expr}
+ab.name ∉ {"class", "style"}                           → D010 otherwise
 ab.name ∈ Attrs(tag)                                   → D010 if absent
 Γ ⊢ ab.value : U
 U ⊑ string | number | boolean | null | undefined       → D017 on mismatch
 
-null / undefined remove the attribute; any other value is stringified
-(false → "false", still present). Bind boolean attributes through their
-property (disabled={x}).
+null and undefined remove the attribute. Other values are stringified.
+For boolean attributes, attr:disabled={false} leaves the attribute present,
+while disabled={false} clears it.
 
 
 CHECK-NATIVE-OUTPUT
@@ -1470,7 +1475,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
 | D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup`, `{ template }` or `{ template, expose }` (extra keys included), or a directive setup returns a `PromiseLike` (e.g. `async`) | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
-| D010 | Binding: Existence | Unknown attribute, property or event on native element (incl. a hyphenated name in `name={…}`) | Error |
+| D010 | Binding: Existence | Unknown or disallowed native attribute, property or event | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
 | D012 | Binding: Existence | Duplicate binding identity (including duplicate refs or fragments) | Error |
 | D013 | Binding: Existence | Static attribute + dynamic binding clash (same name, including `attr:`) | Error |
