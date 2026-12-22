@@ -70,7 +70,7 @@ them however it likes.
 
 | Node | Fields |
 |------|--------|
-| element (native or component) | `name`, `attributes`, `inputs`, `models`, `outputs`, `classes`, `styles`, `animations`, `references`, `directives`, `fragments`, `children` |
+| element (native or component) | `name`, `attributes`, `inputs`, `attrBindings`, `models`, `outputs`, `classes`, `styles`, `animations`, `references`, `directives`, `fragments`, `children` |
 | directive application | `directiveName`, `inputs`, `models`, `outputs`, `fragments`, `ref` |
 | fragment | `name`, `origin` (`inline` \| `implicitChildren`), `parameters`, `children` |
 | derive | `name`, `derivation`, `inputs` |
@@ -78,10 +78,13 @@ them however it likes.
 | animate binding | `phase` (`enter` \| `leave`), `kind` (`class` \| `event`), `value` or `handler` |
 | ref | `target` (a single identifier) |
 
-`attributes` are static `name="literal"` pairs. `inputs` are `name={expr}`
+`attributes` are static `name="literal"` pairs: HTML attributes on a native
+element (§4), string-valued inputs on a component element (§5), which has no
+attributes. `inputs` are `name={expr}`
 bindings, equivalently written `bind:name={expr}` — the prefix is optional
 syntax and carries no separate judgment. Per §10.2 an input entry may target
-either an input or a fragment binding. A component element's `fragments` are
+either an input or a fragment binding. `attrBindings` are `attr:name={expr}`
+bindings (§4). A component element's `fragments` are
 the fragments *delivered* to it; a `@fragment` declaration anywhere else is an
 ordinary child node (§10.1).
 
@@ -347,7 +350,7 @@ required(k) is a property of how k was declared, not of its type:
   BindingKind<B[k]> = model     → k ∈ provided_inputs ∪ provided_models
   BindingKind<B[k]> = fragment  → k ∈ provided_fragments
 
-  provided_inputs     one-way entries: static attributes and `name={expr}`
+  provided_inputs     one-way entries: static `name="literal"` and `name={expr}`
                       inputs (with or without once:) whose binding is an
                       input or a model
   provided_models     two-way entries: `model:name={expr}`
@@ -379,7 +382,7 @@ which is why the DSL's `input` / `model` wrap their return types.
 NO-DUPLICATE-BINDINGS(node)
 ─────────────────────────────────────────────────
 ∀ name: |{a ∈ attributes | a.name = name}| ≤ 1
-∀ name: |{b ∈ inputs ∪ models | b.name = name}| ≤ 1
+∀ name: |{b ∈ inputs ∪ models ∪ attrBindings | b.name = name}| ≤ 1
 ∀ name: |{b ∈ outputs | b.name = name}| ≤ 1
 |references| ≤ 1
 Violation → D012
@@ -428,7 +431,7 @@ that is the UNIQUE premise of §7, not a binding-identity question.
 
 NO-STATIC-DYNAMIC-CLASH(node)
 ─────────────────────────────────────────────────
-∀ name ∈ attributes:  name ∉ {b.name | b ∈ inputs}     → D013
+∀ name ∈ attributes:  name ∉ {b.name | b ∈ inputs ∪ models ∪ attrBindings}   → D013
 
 classes and styles may coexist with a static attribute or
 dynamic binding for the same base name on native elements.
@@ -478,13 +481,14 @@ derivation inputs. It is not a DOM feature.
 
 once:model:*                       → D020
 once:on:*                          → D020
+once:attr:*                        → D020
 once: on a native element property → D020
 once: on a fragment prop (§10.2)   → D020
 once:prop + prop on same target    → D021
 ─────────────────────────────────────────────────
 ```
 
-The `model:`/`on:` cases are parse-time (the grammar admits `once:` only before
+The `model:`/`on:`/`attr:` cases are parse-time (the grammar admits `once:` only before
 an input name); the other two are check-time, resolved via §4 and the binding
 record (§10.2).
 
@@ -498,6 +502,12 @@ ELEMENT-RESOLUTION
 tag ∈ IntrinsicElements           → INTRINSIC-ELEMENT
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) ≠ ∅ → COMPONENT-ELEMENT (§5)
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) = ∅ → D002
+
+IntrinsicElements = lib.dom's tag-name maps: SVGElementTagNameMap for <svg>
+and its descendants (outside <foreignObject>), HTMLElementTagNameMap
+otherwise. This settles tags present in both (a, script, style, title).
+A hyphenated tag is intrinsic only when registered in HTMLElementTagNameMap
+(module augmentation); otherwise D002.
 ─────────────────────────────────────────────────────────────────
 
 
@@ -505,9 +515,10 @@ INTRINSIC-ELEMENT
 ─────────────────────────────────────────────────────────────────
 tag ∈ IntrinsicElements    H = I(tag)
 
-∀ attr ∈ node.attributes:       CHECK-NATIVE-TEXT-ATTR(Γ, H, attr)
+∀ attr ∈ node.attributes:       CHECK-NATIVE-TEXT-ATTR(Γ, tag, attr)
 ∀ input ∈ node.inputs:          CHECK-NATIVE-INPUT(Γ, H, input)
-∀ output ∈ node.outputs:        CHECK-NATIVE-OUTPUT(Γ, H, output)
+∀ ab ∈ node.attrBindings:       CHECK-NATIVE-ATTR(Γ, tag, ab)
+∀ output ∈ node.outputs:        CHECK-NATIVE-OUTPUT(Γ, tag, output)
 ∀ model ∈ node.models:          CHECK-NATIVE-MODEL(Γ, H, model)
 ∀ cls ∈ node.classes:           CLASS-BINDING(Γ, cls)
 ∀ sty ∈ node.styles:            STYLE-BINDING(Γ, sty)
@@ -532,23 +543,38 @@ system rather than a `bindings` record):
 ```
 CHECK-NATIVE-TEXT-ATTR
 ─────────────────────────────────────────────────
-attr.name ∈ Attrs(H)
-  ∨ (attr.name ∈ Props(H) ∧ string ⊑ Props(H)[attr.name])
-                                                       → D010 on failure
+attr.name ∈ Attrs(tag)                                 → D010 on failure
+A static attribute is always an attribute: x="v" ≡ attr:x={'v'}.
 
 
 CHECK-NATIVE-INPUT
 ─────────────────────────────────────────────────
 input.name ∈ Props(H)    Props(H)[input.name] = T      → D010 if absent
+  (exception: class and style, T = string)
 input.once = false                                     → D020 otherwise
 Γ ⊢ input.value : U     U ⊑ T                          → D017 on mismatch
+
+Names are DOM property names (tabIndex, ariaLabel, htmlFor); there is no
+attribute-to-property alias table. A hyphenated name is D010, with the hint
+"use attr:name={…} or the camelCase property".
+
+
+CHECK-NATIVE-ATTR
+─────────────────────────────────────────────────
+attr:name={expr}
+ab.name ∈ Attrs(tag)                                   → D010 if absent
+Γ ⊢ ab.value : U
+U ⊑ string | number | boolean | null | undefined       → D017 on mismatch
+
+null / undefined remove the attribute; any other value is stringified
+(false → "false", still present). Bind boolean attributes through their
+property (disabled={x}).
 
 
 CHECK-NATIVE-OUTPUT
 ─────────────────────────────────────────────────
-output.name ∈ Events(H)                                → D010 if absent
-Ev = Events(H)[output.name]   (the DOM event type: MouseEvent for click,
-                               InputEvent for input, Event otherwise)
+output.name ∈ Events(tag)                              → D010 if absent
+Ev = Events(tag)[output.name]
 Γ ⊢ output.handler : U
 U ⊑ ((e: Ev) → void)    (same arity-safe rule as §3.3)  → D017 on mismatch
 
@@ -561,10 +587,20 @@ ModelableProps(H)[model.name] = T
 Γ ⊢ model.value : WritableSignal<T>                    → D018 if not writable
 ```
 
-`Props(H)`, `Attrs(H)` and `Events(H)` are the property, attribute and
-event maps of the intrinsic host type: Angular's `IntrinsicElements` entry
-for the tag, with `Events(H)` following the DOM `*EventMap` interfaces
-(`HTMLElementEventMap`, `SVGElementEventMap`, ...).
+Native surface for `tag` in its resolved namespace (`H = I(tag)`):
+
+- `Props(H)`: the writable, non-function properties of `H`, excluding `on*`
+  handler properties.
+- `Events(tag)`: `HTMLElementEventMap` / `SVGElementEventMap` plus element-specific events.
+- `Attrs(tag)`: an Angular-owned map of attribute names: global and per-tag
+  attributes, `aria-*` and any `data-*`, excluding `on*`. Values are strings.
+- A registered custom element may declare extra attribute names and custom
+  events through an augmentable interface exported by Angular (e.g.
+  `NgCustomElements { 'my-el': { attributes?: 'variant'; events?: { picked:
+  CustomEvent<string> } } }`); they extend `Attrs(tag)` and `Events(tag)`.
+
+Property and `attr:` bindings to URL/HTML contexts are sanitized as in Angular
+today.
 
 ### 4.1 class: and style: Typing
 
@@ -633,6 +669,7 @@ C : ComponentInstance<B, E, M, R>                          → D003 otherwise
 node.classes ≠ []        → D023
 node.styles ≠ []         → D023
 node.animations ≠ []     → D034
+node.attrBindings ≠ []   → D011  (attr: is native-only)
 
 ∀ attr ∈ node.attributes:  CHECK-COMP-TEXT-INPUT(Γ, B, attr)
 ∀ b ∈ node.inputs:         dispatch on BindingKind<B[b.name]> (§12):
@@ -1400,7 +1437,7 @@ The host is a separate argument, passed H_host (§7), so it cannot
 collide with a binding named `host`.
 
 The checker checks one call per use site, with every binding the node provides —
-static attributes, inputs, models, outputs, inline and implicit
+static `name="literal"` inputs, inputs, models, outputs, inline and implicit
 fragments — as a single object argument. T is inferred by TypeScript
 call inference over all arguments together; a parameter that neither
 the host nor any binding determines takes its default, then its
@@ -1433,17 +1470,17 @@ constraint as fallback, is the only instantiation at use sites.
 | D007 | Declaration | Component/directive `providers` is not statically analyzable (not an inline function returning an array literal of direct `provide(...)` calls with resolvable tokens), or reads model/output/fragment bindings | Error |
 | D008 | Declaration | Declaration is not statically analyzable (callee is a local alias, not a module-level `const` initializer, config not an object literal, spread or computed key, `setup` not inline, `style`/`styleUrl` not a resolvable string, `generic(...)` factory not an inline parameterless arrow with type parameters whose body is a direct declaration call, a generic declaration called as a function), or setup does not return `TemplateMarkup`, `{ template }` or `{ template, expose }` (extra keys included), or a directive setup returns a `PromiseLike` (e.g. `async`) | Error |
 | D009 | Declaration | Multiple `@{ }` literals in setup or `@{ }` not in tail position | Error |
-| D010 | Binding: Existence | Unknown attribute, property or event on native element | Error |
+| D010 | Binding: Existence | Unknown attribute, property or event on native element (incl. a hyphenated name in `name={…}`) | Error |
 | D011 | Binding: Existence | Unknown binding on component, directive, or derivation | Error |
 | D012 | Binding: Existence | Duplicate binding identity (including duplicate refs or fragments) | Error |
-| D013 | Binding: Existence | Static attribute + dynamic binding clash (same name) | Error |
+| D013 | Binding: Existence | Static attribute + dynamic binding clash (same name, including `attr:`) | Error |
 | D014 | Binding: Existence | Binding bound with the syntax of a different kind (e.g. an `output()` bound as an input) | Error |
 | D015 | Binding: Required | Missing required component input/model/fragment | Error |
 | D016 | Binding: Required | Missing required directive input/model/fragment | Error |
 | D017 | Binding: Types | Type mismatch (expression not assignable to binding type; mapped TS diagnostic, §2) | Error |
 | D018 | Binding: Types | `model:` bound to non-writable signal (component or native element) | Error |
 | D019 | Binding: Types | `model:` on non-modelable native element | Error |
-| D020 | Binding: Modifiers | `once:` on a non-input target (`model:`, `on:`, native element property, fragment prop) | Error |
+| D020 | Binding: Modifiers | `once:` on a non-input target (`model:`, `on:`, `attr:`, native element property, fragment prop) | Error |
 | D021 | Binding: Modifiers | `once:prop` + `prop` duplicate on same element | Error |
 | D022 | Binding: Modifiers | `on`-prefixed binding name | Warning |
 | D023 | Binding: Scope | `class:` or `style:` on component element | Error |
@@ -1602,9 +1639,13 @@ const AlsoBad = component({
 // D010 — unknown native property
 <div colour="red">Hello</div> // ❌ D010
 <div on:clik={handler}>Hello</div> // ❌ D010: unknown event
+<div aria-label={x()}>X</div>      // ❌ D010: use attr:aria-label or ariaLabel
+<div attr:data-id={id()}>X</div>   // ✅
+<svg><circle cx={x()} /></svg>      // ❌ D010: cx is read-only (SVGAnimatedLength)
+<svg><circle attr:cx={x()} /></svg> // ✅
 
 // D017 — native event handler type mismatch
-<button on:click={(e: KeyboardEvent) => {}}>X</button> // ❌ D017: click is a MouseEvent
+<button on:click={(e: KeyboardEvent) => {}}>X</button> // ❌ D017
 <button on:click={() => {}}>X</button>                 // ✅ arity-safe
 
 // D011 — unknown component binding
@@ -1616,11 +1657,15 @@ const AlsoBad = component({
 // D012 — duplicate static attribute
 <div id="a" id="b">Content</div> // ❌ D012
 
+// D012 — one name, one write: attribute and property binding together
+<div attr:id={a()} id={b()}>Content</div> // ❌ D012
+
 // D012 — duplicate children (explicit prop + implicit nested content)
 <Card children={body}><p>Also children</p></Card> // ❌ D012
 
 // D013 — static + dynamic clash
 <div id="static" id={dynamicId()}>Content</div> // ❌ D013
+<input value="a" model:value={text} />          // ❌ D013
 
 // D014 — binding bound with the syntax of a different kind
 <UserDetail user={u()} makeAdmin={handler} />  // ❌ D014: makeAdmin is an
@@ -1640,7 +1685,7 @@ const AlsoBad = component({
 // bindings: { value: model.required<string>() }
 <Field model:value={text} />  // ✅ two-way
 <Field value={text()} />      // ✅ one-way — not a missing binding
-<Field value="fixed" />       // ✅ static attribute, one-way
+<Field value="fixed" />       // ✅ static string input, one-way
 <Field />                     // ❌ D015: required 'value' missing
 
 // D016 — missing required directive input
@@ -1665,6 +1710,7 @@ const AlsoBad = component({
 
 // D020 — once: on a native element property (once: is an input feature)
 <div once:id={staticId()}>X</div> // ❌ D020
+<div once:attr:id={staticId()}>X</div> // ❌ D020
 
 // D021 — once:prop + prop duplicate
 <Counter once:count={5} count={n()} /> // ❌ D021

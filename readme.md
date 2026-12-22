@@ -19,7 +19,7 @@ Highlights:
 8. Dependency Injection Enhancements,
 9. Final considerations + [`types`](https://github.com/mauriziocescon/ng-next/blob/main/types/ng-types.ts).
 
-**Syntax note**: markup lives inside a `@{ }` literal (the `@` marks the TypeScript→DSL boundary), supporting Angular control flow, directives, custom bindings, and an Angular-owned `IntrinsicElements` map for native tag typing.
+**Syntax note**: markup lives inside a `@{ }` literal (the `@` marks the TypeScript→DSL boundary), supporting Angular control flow, directives, custom bindings, and native tag typing from `lib.dom`.
 
 <details>
   <summary><strong>Table of contents</strong></summary>
@@ -42,11 +42,12 @@ Highlights:
 
 ## Component structure and bindings
 
-`setup` runs once in an injection context. Bindings are immediately available; destructuring is optional. Native elements resolve through `IntrinsicElements`. Binding syntax:
+`setup` runs once in an injection context. Bindings are immediately available; destructuring is optional. Native elements resolve through `IntrinsicElements` (`lib.dom`'s tag-name maps). Binding syntax:
 
 - 1-way: `bind:property={var}` (`bind:` can be omitted)
 - 2-way: `model:property={var}` (input / select / textarea)
 - events: `on:event_name={handler}`
+- attributes (native elements): `attr:name={var}`
 
 ```ts
 import { component, signal, linkedSignal, input, output } from '@angular/core';
@@ -83,7 +84,7 @@ export const TextSearch = component({
 
 Any component can be used in the template; `bind:`, `model:`, and `on:` behave the same as for native elements. All required inputs / models must be provided.
 
-Unlike native elements, components have no host element and no attribute fallthrough: attributes that aren't declared in `bindings` (`aria-*`, `class`, `id`, ...) are a compile-time error.
+Unlike native elements, components have no host element, no attributes and no attribute fallthrough: any name that isn't declared in `bindings` (`aria-*`, `class`, `id`, ...) is a compile-time error.
 
 ```ts
 import { component, signal } from '@angular/core';
@@ -731,6 +732,7 @@ export const Counter = component({
 - `bindings aliasing`: the key is the public name (`alias` is ignored); local renaming via destructuring,
 - `directives` attached to the host (components): there is no host to attach to, but a component can declare a native element root via `rootNode: element<HTMLElement>()` (or an SVG element such as `rootNode: element<SVGSVGElement>()`) and directives applied at its call site then attach to that root element,
 - `directive` types: since `host` is declared as a typed `ref` at the directive config level, static type checking is built in. For native tags (HTML or SVG), the target element type comes from `IntrinsicElements`, so directives can only be applied to compatible elements,
+- `CUSTOM_ELEMENTS_SCHEMA`: register the tag in `HTMLElementTagNameMap`; extra attributes / events are declared through an augmentable interface,
 - `template reference variables`: can be modeled with `ref`,
 - `queries`: can be modeled with `ref`; `ref` should be extended to cover programmatic component creation, but must not allow arbitrary `read` of providers from the injector tree (see [`viewChild abuses`](https://stackblitz.com/edit/stackblitz-starters-wkkqtd9j)),
 - `component and directive injection`: with `ref`/`expose` in place, component and directive injection is safer by design — directive-to-directive and child-to-parent injection are established patterns worth keeping (see [`ngModel hijacking`](https://stackblitz.com/edit/stackblitz-starters-ezryrmmy) for the kind of unintended coupling that `expose` helps prevent). The trade-off is that some Angular-reserved names are necessary (`children`, `ref`);
@@ -843,7 +845,8 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 
 | Prefix / Modifier | Applies to | Repeatable | Description |
 |---|---|---|---|
-| `bind:` | native elements, components | No (per property) | One-way property binding. Can be omitted (`prop={expr}` is shorthand for `bind:prop={expr}`). |
+| `bind:` | native elements, components | No (per property) | One-way binding: DOM property on native elements, input on components. Can be omitted (`prop={expr}` is shorthand for `bind:prop={expr}`). |
+| `attr:` | native elements | No (per attribute) | Attribute binding. `null` / `undefined` remove the attribute; other values are stringified. |
 | `model:` | native elements, components | No (per property) | Two-way binding. On native elements: `<input>`, `<select>`, `<textarea>`. On components: binds to a `model()` binding. |
 | `on:` | native elements, components | No (per event) | Event listener. On native elements: DOM events. On components: binds to an `output()` binding. |
 | `once:` | inputs only — component, directive (`use:dir(once:x={...})`) and derivation (`@derive`) inputs alike | No (per property) | Freezes the input value at creation time; never updated afterwards. `once:model:*` and `once:on:*` are compile-time errors. |
@@ -856,7 +859,7 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 
 `ref` is a special attribute, not a binding prefix — included here for completeness. Both `ref` and `children` are reserved at component level only; directives and derivations may use them as binding names (though not recommended).
 
-`prop="value"` is a string literal, equivalent to `prop={'value'}`. Non-string inputs require expression syntax: `count={5}`, not `count="5"`.
+`prop="value"` is a static string: an attribute on native elements (≡ `attr:prop={'value'}`), an input on components (≡ `prop={'value'}`). Other types need an expression: `count={5}`, not `count="5"`.
 
 ### Compile-time validation rules
 
@@ -865,6 +868,7 @@ Invalid bindings on native elements:
 - `<input typ="text" />` — unknown attribute
 - `<span class="..." class={...}>` — duplicate static/bound
 - `<span on:click={...} on:click={...}>` — duplicate event
+- `<div aria-label={...}>` — not a property: use `attr:aria-label={...}` or `ariaLabel={...}`
 
 Multiple `class:` and `style:` on the same element are allowed:
 
