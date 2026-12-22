@@ -11,7 +11,7 @@ Highlights:
   - `derivation`: a DI-backed factory for template-scoped computed values,
   - `fragment`: markup captured as a function,
 2. TS expressions with `{}`: bindings + text interpolation
-3. Extra DOM bindings: `bind:`, `on:`, `model:`, `class:`, `style:`, `animate:`, `use:`,
+3. Extra DOM bindings: `bind:`, `attr:`, `on:`, `model:`, `class:`, `style:`, `animate:`, `use:`,
 4. Hostless components + TS lexical scoping for templates,
 5. Component inputs: lifted up, available in setup and providers,
 6. Expose and Template Refs,
@@ -84,7 +84,7 @@ export const TextSearch = component({
 
 Any component can be used in the template; `bind:`, `model:`, and `on:` behave the same as for native elements. All required inputs / models must be provided.
 
-Unlike native elements, components have no host element, no attributes and no attribute fallthrough: any name that isn't declared in `bindings` (`aria-*`, `class`, `id`, ...) is a compile-time error.
+Components have no host element or attribute fallthrough. Inputs such as `aria-*`, `class` and `id` must be explicitly declared in `bindings`.
 
 ```ts
 import { component, signal } from '@angular/core';
@@ -849,7 +849,7 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 | `attr:` | native elements | No (per attribute) | Attribute binding. `null` / `undefined` remove the attribute; other values are stringified. |
 | `model:` | native elements, components | No (per property) | Two-way binding. On native elements: `<input>`, `<select>`, `<textarea>`. On components: binds to a `model()` binding. |
 | `on:` | native elements, components | No (per event) | Event listener. On native elements: DOM events. On components: binds to an `output()` binding. |
-| `once:` | inputs only — component, directive (`use:dir(once:x={...})`) and derivation (`@derive`) inputs alike | No (per property) | Freezes the input value at creation time; never updated afterwards. `once:model:*` and `once:on:*` are compile-time errors. |
+| `once:` | inputs only — component, directive (`use:dir(once:x={...})`) and derivation (`@derive`) inputs alike | No (per property) | Freezes the input value at creation time; never updated afterwards. `once:model:*`, `once:on:*` and `once:attr:*` are compile-time errors. |
 | `class:` | native elements | Yes | Conditional CSS class binding. Multiple `class:` on the same element are valid. |
 | `style:` | native elements | Yes | Conditional inline style binding. Multiple `style:` on the same element are valid. |
 | `animate:` | native elements | Yes (enter + leave) | Enter/leave animation class binding. `on:animate:` for event callback. |

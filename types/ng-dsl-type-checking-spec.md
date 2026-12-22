@@ -78,9 +78,8 @@ them however it likes.
 | animate binding | `phase` (`enter` \| `leave`), `kind` (`class` \| `event`), `value` or `handler` |
 | ref | `target` (a single identifier) |
 
-`attributes` are static `name="literal"` pairs: HTML attributes on a native
-element (§4), string-valued inputs on a component element (§5), which has no
-attributes. `inputs` are `name={expr}`
+`attributes` are static `name="literal"` pairs, interpreted as native
+attributes (§4) or string-valued component inputs (§5). `inputs` are `name={expr}`
 bindings, equivalently written `bind:name={expr}` — the prefix is optional
 syntax and carries no separate judgment. Per §10.2 an input entry may target
 either an input or a fragment binding. `attrBindings` are `attr:name={expr}`
@@ -434,7 +433,7 @@ that is the UNIQUE premise of §7, not a binding-identity question.
 
 NO-STATIC-DYNAMIC-CLASH(node)
 ─────────────────────────────────────────────────
-∀ name ∈ attributes:  name ∉ {b.name | b ∈ inputs ∪ models ∪ attrBindings}   → D013
+∀ a ∈ attributes:  a.name ∉ {b.name | b ∈ inputs ∪ models ∪ attrBindings}   → D013
 
 classes and styles may coexist with a static attribute or
 dynamic binding for the same base name on native elements.
@@ -506,11 +505,12 @@ tag ∈ IntrinsicElements           → INTRINSIC-ELEMENT
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) ≠ ∅ → COMPONENT-ELEMENT (§5)
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) = ∅ → D002
 
-IntrinsicElements = lib.dom's tag-name maps: SVGElementTagNameMap for <svg>
-and its descendants (outside <foreignObject>), HTMLElementTagNameMap
-otherwise. This settles tags present in both (a, script, style, title).
+Elements inherit their parent's namespace (HTML by default). Children of
+SVG <foreignObject> default to HTML. An <svg> always starts an SVG subtree.
+IntrinsicElements = lib.dom's HTMLElementTagNameMap for HTML or
+SVGElementTagNameMap for SVG.
 A hyphenated tag is intrinsic only when registered in HTMLElementTagNameMap
-(module augmentation); otherwise D002.
+(global augmentation); otherwise D002.
 ─────────────────────────────────────────────────────────────────
 
 
@@ -1442,7 +1442,7 @@ The host is a separate argument, passed H_host (§7), so it cannot
 collide with a binding named `host`.
 
 The checker checks one call per use site, with every binding the node provides —
-static `name="literal"` inputs, inputs, models, outputs, inline and implicit
+static and dynamic inputs, models, outputs, inline and implicit
 fragments — as a single object argument. T is inferred by TypeScript
 call inference over all arguments together; a parameter that neither
 the host nor any binding determines takes its default, then its
