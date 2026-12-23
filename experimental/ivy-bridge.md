@@ -464,9 +464,8 @@ then has a real native host to use. The compiler and creation APIs must consume
 the generated host description, but native-root lifting does not inherently
 require a new runtime ownership architecture.
 
-The source proposal defines
-`AppliedDirs(C, S) = LocalDirs(RN(C)) ∪ CallSiteDirs(S)` per instantiation. D025
-rejects a directive appearing in both sets. Call-site directives can remain in
+A directive applied both locally to the native root and at the component's
+call site is a runtime error. Call-site directives can remain in
 the parent's host-node layout, as ordinary Angular directives do today. Root-local
 directives could be incorporated through compiler metadata using a mechanism
 similar to static host-directive composition; existing
