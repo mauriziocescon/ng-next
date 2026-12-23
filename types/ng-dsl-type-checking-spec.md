@@ -407,8 +407,7 @@ on the same element — is D021, not D012, for the same reason.
 classes: repeatable (multiple class:name allowed per element)
 styles: repeatable (multiple style:prop allowed per element)
 animate: uses ANIMATE-CONSTRAINTS (§4.2)
-use: at most one application of a given directive per resolved host
-     element — the UNIQUE premise of §7, → D025 (see §7.1)
+∀ name: |{d ∈ directives | d.directiveName = name}| ≤ 1  → D025 (§7.1)
 ─────────────────────────────────────────────────
 
 
@@ -425,9 +424,6 @@ Violation → D012
 
 The once: exception of NO-DUPLICATE-BINDINGS applies here too: once:prop
 and prop on the same application is D021.
-
-Two applications of the *same* directive to one element are D025, not D012 —
-that is the UNIQUE premise of §7, not a binding-identity question.
 ─────────────────────────────────────────────────
 
 
@@ -526,7 +522,7 @@ tag ∈ IntrinsicElements    H = I(tag)
 ∀ cls ∈ node.classes:           CLASS-BINDING(Γ, cls)
 ∀ sty ∈ node.styles:            STYLE-BINDING(Γ, sty)
 ∀ anim ∈ node.animations:       CHECK-ANIMATE-BINDING(Γ, anim)
-∀ dir ∈ node.directives:        CHECK-DIRECTIVE-USE(Γ, H, {node}, dir)
+∀ dir ∈ node.directives:        CHECK-DIRECTIVE-USE(Γ, H, dir)
 ∀ ref ∈ node.references:        CHECK-REF(Γ, H, ref)
 CHECK-NODES(Γ, node.children)
 NO-DUPLICATE-BINDINGS(node)
@@ -694,11 +690,7 @@ node.attrBindings ≠ []   → D011  (attr: is native-only)
 ∀ ref ∈ node.references:   CHECK-REF(Γ, E, ref)
 node.children = []         (nested content is lowered to the
                             "implicitChildren" fragment — §10.2)
-∀ dir ∈ node.directives:
-  CHECK-DIRECTIVE-USE(Γ, Root(C), HostSet(C, node), dir)
-  where HostSet(C, node) = {RN(C)}  if C declares a native-element rootNode
-                                          (rootNode: element<T>() where T ⊑ HTMLElement | SVGElement)
-                         = {node}         otherwise
+∀ dir ∈ node.directives:  CHECK-DIRECTIVE-USE(Γ, Root(C), dir)
 CHECK-REQUIRED(B, provided, "component")
 NO-DUPLICATE-BINDINGS(node)
 NO-STATIC-DYNAMIC-CLASH(node)
@@ -1009,21 +1001,20 @@ to it never reach `Other`.
 ROOT-RESOLUTION
 ─────────────────────────────────────────────────────────────────
 Native element N:
-  Root(N) = I(tag(N))              host set = {N}
+  Root(N) = I(tag(N))
 
 Component C declaring a native-element rootNode:
   RN(C) = the single renderable root node of T(C)
                 (§5.1 ELEMENT-ROOT; D041/D042/D043/D044)
   RN(C) is a native element by rule, so resolution terminates here.
   ActualRoot(C) ⊑ DeclaredRoot(C) was checked at declaration time.
-  Root(C) = DeclaredRoot(C)    host set = {RN(C)}
+  Root(C) = DeclaredRoot(C)
 
 Component C with the default rootNode:
-  Root(C) = RootNode               host set = {the <C .../> call-site node}
+  Root(C) = RootNode
   T(C) is not inspected at all, so resolution terminates immediately.
 
-Directive checks pass Root(C) as H_host and the host set as R_host to
-CHECK-DIRECTIVE-USE (§7).
+Directive checks pass Root(C) as H_host to CHECK-DIRECTIVE-USE (§7).
 ─────────────────────────────────────────────────────────────────
 ```
 
@@ -1032,15 +1023,13 @@ For a generic declaration (§5.1) Root(C) is read at the type parameters'
 constraints. A root that mentions a type parameter (`rootNode: element<T>()`)
 needs no separate rule: no concrete root element is assignable to an
 arbitrary T, so ELEMENT-ROOT reports D044.
-The host set identifies the attachment target; it does not narrow the public
-root type used for call-site directive compatibility.
 
 ---
 
 ## 7. Directive Application
 
 ```
-CHECK-DIRECTIVE-USE(Γ, H_host, R_host, dir)
+CHECK-DIRECTIVE-USE(Γ, H_host, dir)
 ─────────────────────────────────────────────────────────────────
 D = resolve(dir.directiveName, Γ)                  → D002 if unresolved
 D : DirectiveInstance<H_D, B_D, E_D>               → D003 otherwise
@@ -1049,7 +1038,6 @@ D : DirectiveInstance<H_D, B_D, E_D>               → D003 otherwise
    HOST-COMPAT holds against the instantiated H_D)
 
 HOST-COMPAT:  H_host ⊑ H_D                         → D024
-UNIQUE:       D at most once per element in R_host  → D025
 
 ∀ input ∈ dir.inputs:       CHECK-INPUT(Γ, B_D, input)
 ∀ output ∈ dir.outputs:     CHECK-OUTPUT(Γ, B_D, output)
@@ -1092,18 +1080,12 @@ rejected as D029 (parse-time). Since `name={expr}` cannot distinguish
 `dir.inputs` from `dir.fragments` at parse time (the §10.2 ambiguity), the split
 is made after `D` resolves by `BindingKind<B_D[name]>` (§12), as COMPONENT-ELEMENT does.
 
-### 7.1 Uniqueness Note
+### 7.1 Directive Uniqueness
 
-Uniqueness (D025) is per resolved host element per instantiation, not per
-syntactic position and not per component declaration. For a component C with a
-native-element `rootNode`, instantiated at call site S:
-
-  AppliedDirs(C, S) = LocalDirs(RN(C)) ∪ CallSiteDirs(S)
-
-A directive on C's root element inside T(C) collides with the same directive
-applied at S. The merged set is per-instantiation: C's many call sites are
-independent. With the default `rootNode` there is no shared element, so
-uniqueness reduces to "at most once per call site".
+A directive may be instantiated at most once per resolved host element.
+Repeated directive identifiers on the same element are compile-time errors
+(D025). Other collisions, including those between a component's native root
+and its call site, are runtime errors.
 
 ### 7.2 Directive Declaration Contracts
 
@@ -1490,7 +1472,7 @@ constraint as fallback, is the only instantiation at use sites.
 | D022 | Binding: Modifiers | `on`-prefixed binding name | Warning |
 | D023 | Binding: Scope | `class:` or `style:` on component element | Error |
 | D024 | Directives | Directive host incompatible with the element or the component's root type, including a DOM-element directive on a component with the default (RootNode) root | Error |
-| D025 | Directives | Same directive applied twice to same resolved host element | Error |
+| D025 | Directives | Duplicate directive identifier on the same element | Error |
 | D026 | Fragments | `@render` invocation arguments do not match `FragmentArgs<F>` (§10.3), or an inline `@fragment`'s parameter list is not assignable to the receiving binding (§3.4) | Error |
 | D027 | Fragments | Fragment delivered to a component element has no matching parent binding | Error |
 | D028 | Fragments | Duplicate inline fragment name under same parent | Error |
@@ -1748,15 +1730,8 @@ const MultiTags = component({
 <MultiTags use:tooltip(message={'x'}) />     // ❌ D024
 <MultiTags use:logDirective() />             // ✅ host: ref<HTMLElement | RootNode>()
 
-// D025 — same directive twice
+// D025 — same directive identifier twice
 <button use:tooltip(message={'A'}) use:tooltip(message={'B'})>X</button> // ❌ D025
-
-// D025 — a call-site directive colliding with one on the native-element root
-const Button = component({
-  rootNode: element<HTMLButtonElement>(),
-  setup: () => @{ <button use:tooltip(message={'Internal'})>X</button> },
-});
-<Button use:tooltip(message={'External'}) /> // ❌ D025: collides on Button's root
 
 // D026 — fragment arg mismatch at the invocation (§10.3).
 // A receiver declared with fragment.required<(label: string, index: number) => void>()
