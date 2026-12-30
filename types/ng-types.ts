@@ -674,11 +674,11 @@ export interface DiMultiToken<T>
   readonly [TOKEN_MULTI]: T;
 }
 
-interface DiTokenWithFactory<T> extends DiToken<T> {
+export interface DiTokenWithFactory<T> extends DiToken<T> {
   readonly [TOKEN_WITH_FACTORY]: true;
 }
 
-interface DiMultiTokenWithFactory<T> extends DiMultiToken<T> {
+export interface DiMultiTokenWithFactory<T> extends DiMultiToken<T> {
   readonly [TOKEN_WITH_FACTORY]: true;
 }
 

@@ -114,7 +114,7 @@ export interface User {/** ... **/}
 export const UserDetail = component({
   bindings: {
     user: input.required<User>(),
-    email: model<string>(),
+    email: model.required<string>(),
     makeAdmin: output<void>(),
   },
   setup: (bindings) => @{
@@ -753,6 +753,7 @@ export const Counter = component({
   <TextInput use:formField={signupForm.username} />
   ```
 - `CSS custom properties on native-root components`: out of scope; something like `<MyComp --my-background={color()} />` on components that declare a native element root makes sense to support for styling. It collides with the `class:`/`style:`-on-component rule and would need its own binding kind;
+- `SVG content in components with the default rootNode`: the template root is in the HTML namespace unless `rootNode` declares an SVG element, so `<g>` at the root requires e.g. `rootNode: element<SVGGElement>()`;
 - `rootNode as an element`: a component whose `rootNode` is a fixed native element is locked to that one tag, so a single component cannot render as either a `button` or an `a` depending on usage (although approaches like [`svelte:element`](https://svelte.dev/docs/svelte/svelte-element) show it can be achieved);
 - testing story: not covered here — large topic on its own. `TestBed` and `ComponentFixture` are a poor fit for this architecture. It likely requires new APIs — a `runInInjectionContext` helper for unit-testing `setup` directly, and a thin `render(Component, { bindings, providers })` harness for DOM tests closer to [`@testing-library/angular`](https://github.com/testing-library/angular-testing-library/tree/main) than to `TestBed`. Default mantra: "test behavior, not implementation" — query by role/label/text, interact as a user would, assert on visible output.
 
@@ -847,7 +848,7 @@ A canonical list of every prefix/modifier recognized in the template DSL.
 |---|---|---|---|
 | `bind:` | native elements, components | No (per property) | One-way binding: DOM property on native elements, input on components. Can be omitted (`prop={expr}` is shorthand for `bind:prop={expr}`). |
 | `attr:` | native elements | No (per attribute) | Attribute binding. `null` / `undefined` remove the attribute; other values are stringified. |
-| `model:` | native elements, components | No (per property) | Two-way binding. On native elements: `<input>`, `<select>`, `<textarea>`. On components: binds to a `model()` binding. |
+| `model:` | native elements, components | No (per property) | Two-way binding. On native elements: `<input>`, `<select>`, `<textarea>`. On components: binds to a `model()` binding. The signal's type must match in both directions. |
 | `on:` | native elements, components | No (per event) | Event listener. On native elements: DOM events. On components: binds to an `output()` binding. |
 | `once:` | inputs only — component, directive (`use:dir(once:x={...})`) and derivation (`@derive`) inputs alike | No (per property) | Freezes the input value at creation time; never updated afterwards. `once:model:*`, `once:on:*` and `once:attr:*` are compile-time errors. |
 | `class:` | native elements | Yes | Conditional CSS class binding. Multiple `class:` on the same element are valid. |

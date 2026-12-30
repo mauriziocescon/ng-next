@@ -210,7 +210,7 @@ CHECK-NODES(Γ, nodes)
 Declaration forms extend Γ for the nodes that follow, so a child list is
 checked left to right with Γ threaded through:
 
-  Γ₀ = Γ ∪ { every @fragment declared directly in `nodes` }   (§10.1)
+  Γ₀ = Γ
 
   for i in 0 .. n-1:
     Γᵢ ⊢ nodesᵢ ✓
@@ -218,6 +218,7 @@ checked left to right with Γ threaded through:
 
   bind(@let name = e)          = { name : T }           (§11)
   bind(@derive name = D(...))  = { name : Signal<T> }   (§9)
+  bind(@fragment name(...))    = { name : Fragment<F> } (§10.1)
   bind(_)                      = ∅
 
 Each node's own children are checked under its scoped Γ — the @for item and
@@ -225,10 +226,9 @@ context variables, @if aliases, @fragment parameters.
 ─────────────────────────────────────────────────────────────────
 ```
 
-`@fragment` names are pre-collected into Γ₀ rather than threaded, because
-§10.1 makes a declaration visible to *every* sibling in its child list, not
-only to later ones. `@let` and `@derive` are forward-scoped, so they thread.
-Neither escapes the child list it is declared in.
+All three declaration forms are forward-scoped: a name is visible only to the
+nodes that follow it, and does not escape the child list it is declared in. A
+`@fragment` name is also visible inside its own body, for recursion (§10.1).
 
 The template root is the entry point: `CHECK-NODES(Γ, root.nodes)`, with Γ
 assembled per §1 (SCOPE-RESOLVE).
@@ -285,9 +285,15 @@ CHECK-MODEL(Γ, B, model)
 model.name ∈ keys(B)                                  → D011 if absent
 BindingKind<B[model.name]> = model                    → D014 otherwise
 B[model.name] : ModelSignal<T>
-Γ ⊢ model.value : WritableSignal<T>                   → D018 if not writable
+Γ ⊢ model.value : WritableSignal<U>                   → D018 if not writable
+U ⊑ T  and  T ⊑ U                                     → D017 on mismatch
 ─────────────────────────────────────────────────
 ```
+
+A two-way binding reads U as T and writes T back as U, so both directions
+are checked. `WritableSignal<U> ⊑ WritableSignal<T>` is not enough:
+TypeScript compares `set` bivariantly and accepts a `signal<string>` for a
+`model<string>()`, whose T is `string | undefined`.
 
 ### 3.3 Output Check
 
@@ -313,7 +319,8 @@ BindingKind<B[frag.name]> = fragment                       → D014 otherwise
 B[frag.name] : FragmentBinding<F>
 frag.parameters = (p₁: T₁, ..., pₘ: Tₘ)
 Fragment<(p₁: T₁, ..., pₘ: Tₘ) => void> ⊑ Fragment<F>      → D026
-Γ' = Γ ∪ { paramᵢ.name : Tᵢ }
+Γ' = Γ ∪ { frag.name : Fragment<(p₁: T₁, ..., pₘ: Tₘ) => void> }
+       ∪ { paramᵢ.name : Tᵢ }
 CHECK-NODES(Γ', frag.children)
 ─────────────────────────────────────────────────
 ```
@@ -501,12 +508,18 @@ tag ∈ IntrinsicElements           → INTRINSIC-ELEMENT
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) ≠ ∅ → COMPONENT-ELEMENT (§5)
 tag ∉ IntrinsicElements ∧ resolve(tag, Γ) = ∅ → D002
 
-Elements inherit their parent's namespace (HTML by default). Children of
-SVG <foreignObject> default to HTML. An <svg> always starts an SVG subtree.
+The template root is in the SVG namespace when DeclaredRoot(C) ⊑ SVGElement
+(§5.1), otherwise HTML. Other elements inherit their parent's namespace.
+Children of SVG <foreignObject> default to HTML. An <svg> always starts an
+SVG subtree.
 IntrinsicElements = lib.dom's HTMLElementTagNameMap for HTML or
 SVGElementTagNameMap for SVG.
 A hyphenated tag is intrinsic only when registered in HTMLElementTagNameMap
 (global augmentation); otherwise D002.
+
+Known limitation: a component with the default rootNode has an HTML
+template root, so it cannot have SVG content such as <g> or <circle> at
+its root. Declare an SVG rootNode, or wrap the content in <svg>.
 ─────────────────────────────────────────────────────────────────
 
 
@@ -585,7 +598,11 @@ CHECK-NATIVE-MODEL
 tag ∈ {"input", "select", "textarea"}                  → D019 otherwise
 model.name ∈ ModelableProps(H)                         → D010 if absent
 ModelableProps(H)[model.name] = T
-Γ ⊢ model.value : WritableSignal<T>                    → D018 if not writable
+Γ ⊢ model.value : WritableSignal<U>                    → D018 if not writable
+U ⊑ T  and  T ⊑ U                                      → D017 on mismatch
+
+As in CHECK-MODEL (§3.2). The DOM can write any string, so a
+signal<'a' | 'b'> cannot bind to a native `value`.
 ```
 
 Native surface for `tag` in its resolved namespace (`H = I(tag)`):
@@ -737,7 +754,9 @@ local alias (`const c = component; c({...})`) is not recognized → D008.
 Statically resolvable value: a literal, or an identifier bound by a
 module-level `const` (in this file or imported) to a statically
 resolvable value. Calls, spreads, conditionals and computed keys are
-not statically resolvable.
+not statically resolvable. A `const` imported from a declaration file may
+have no initializer: it is resolvable when its declared type is a string
+literal type, which is then its value.
 
 Declaration site
   the call is the initializer of a module-level `const`       → D008
@@ -803,6 +822,13 @@ The object form is exact: a key other than template / expose → D008
 Any other return shape → D008
 → component(...) : ComponentInstance<B, E, M, R>
 
+When declarations reference each other's expose, annotate the exposed
+locals that depend on the other declaration; otherwise TypeScript reports
+a circular inference error. `satisfies` does not break the cycle.
+
+  const tabs = refMany<typeof Tab>();      // Tab injects Tabs
+  const labels: Signal<string[]> = computed(() => tabs().map(t => t.label()));
+
 
 SINGLE-TEMPLATE-RULE
 ─────────────────────────────────────────────────────────────────
@@ -839,6 +865,10 @@ For component(...) and directive(...), when providers is present:
     resolving to a module-level class declaration, or to a const
     initialized by injectionToken(...), injectionToken.multi(...) or
     new InjectionToken(...)
+  for a const imported from a declaration file, which has no initializer,
+    its declared type must be DiToken, DiMultiToken (or their factory
+    variants DiTokenWithFactory, DiMultiTokenWithFactory) or
+    InjectionToken
 Violation → D007
 
 Factories are ordinary TypeScript: they may contain any logic and read
@@ -1051,6 +1081,10 @@ if dir.ref:   CHECK-REF(Γ, E_D, dir.ref)
 Γ ⊢ use:D(...) ✓
 ```
 
+Compatibility is structural, so DOM types with compatible members are
+interchangeable: `host: ref<HTMLDivElement>()` also accepts an `<input>`. `host`
+guarantees the members a directive can use, not the tag name.
+
 HOST-COMPAT (`H_host ⊑ H_D`) is ordinary TypeScript assignability, D024 on
 failure, with `H_host = Root(C)` (§5.1 ELEMENT-ROOT). So a default RootNode root
 (§6) rejects a DOM-only `host: ref<HTMLElement>()` as D024 and accepts hosts that
@@ -1250,16 +1284,22 @@ binding, checked via CHECK-FRAGMENT(Γ, B_parent, frag) — §10.2.
 
 Anywhere else — native element, control-flow block, template root — it is
 standalone: it declares a name without delivering it.
-  Γ' = Γ ∪ { p₁: T₁, ..., pₙ: Tₙ }
+  Γ' = Γ ∪ { name : Fragment<F> } ∪ { p₁: T₁, ..., pₙ: Tₙ }
   CHECK-NODES(Γ', children)
 
 In both cases introduces name : Fragment<F> in its lexical
 template scope, where F = (p₁: T₁, ..., pₙ: Tₙ) => void — the declared
 parameter list (() => void for none), the same form FRAGMENT-SIGNATURE
-requires of a binding. Visible to every sibling in the child-list where it
-is declared and to their descendants; not visible outside it.
+requires of a binding. Forward-scoped like @let and @derive: visible to
+the siblings that follow it in source order and to their descendants, and
+inside its own body; not visible before it or outside its child list.
 ─────────────────────────────────────────────────────────────────
 ```
+
+A `@render` of a local fragment therefore always comes after everything the
+fragment can capture. A fragment may render itself recursively, but two sibling
+fragments cannot be mutually recursive. Inline delivery to a component does not
+depend on this scope: it matches the binding by name (§10.2).
 
 A standalone declaration is the DSL's local named template — the role
 `<ng-template #name>` plus `ngTemplateOutlet` plays today. It is not an error:
@@ -1501,6 +1541,14 @@ One example per diagnostic — just enough to show the violation.
 // D001 — unresolved identifier
 <h1>{userName}</h1> // ❌ D001
 
+// D001 — a local @fragment is forward-scoped (§10.1)
+@render(node(root()))                        // ❌ D001: used before its declaration
+@fragment node(n: TreeNode) {
+  <li>{n.label}</li>
+  @for (c of n.children; track c.id) { @render(node(c)) } // ✅ recursion
+}
+@render(node(root()))                        // ✅
+
 // D002 — unresolved element
 <FancyCard title={'hello'} /> // ❌ D002
 
@@ -1680,6 +1728,12 @@ const AlsoBad = component({
 
 // D017 — type mismatch
 <Counter count={'five'} /> // ❌ D017: string not assignable to number
+
+// D017 — model: is checked in both directions (§3.2)
+// Given size = signal<'s' | 'm'>('s'), email = signal<string>('')
+<input model:value={size} />        // ❌ D017: the DOM can write any string
+<Field model:value={email} />       // ✅ value: model.required<string>()
+<OptionalField model:value={email} /> // ❌ D017: value: model<string>() can write undefined
 
 // D017 — generic instantiation (Select above, users: User[])
 <Select items={users} label={(u) => u.name} />    // ✅ T = User
@@ -1871,6 +1925,15 @@ const BroadRoot = component({
 // buttonOnly declares host: ref<HTMLButtonElement>(); call-site checks use
 // the public HTMLElement contract, even though the private root is a button.
 <BroadRoot use:buttonOnly() />              // ❌ D024: HTMLElement ⊄ HTMLButtonElement
+
+// OK — an SVG rootNode puts the template root in the SVG namespace (§4)
+const Marker = component({
+  rootNode: element<SVGGElement>(),
+  setup: () => @{ <g><circle r="4" /></g> }, // ✅ SVGGElement
+});
+const DefaultMarker = component({
+  setup: () => @{ <g><circle r="4" /></g> }, // ❌ D002: default root, HTML namespace
+});
 
 // OK — the same template with the default rootNode. Root = RootNode, and the
 // directives applied to <NoFlag /> never reach Inner (attachment is not

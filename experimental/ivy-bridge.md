@@ -652,10 +652,10 @@ parameter types do not themselves need runtime storage. A declaration can reuse
 the `ɵɵtemplate`/`TContainer`/`LContainer` model, or use another representation that
 retains equivalent ownership, lexical captures, and declaration-linked DI.
 
-Fragments are visible to all siblings in their child list, unlike forward-scoped
-`@let` and `@derive`. A direct left-to-right allocation scheme must therefore
-predeclare fragment handles or otherwise support a use before its declaration.
-Captures of values initialized later still need a sound initialization order.
+Fragments are forward-scoped like `@let` and `@derive`, and also visible inside
+their own body. A direct left-to-right allocation scheme therefore works: a local
+fragment is rendered only after its declaration and everything it can capture.
+Recursion needs the fragment's handle to be available inside its own body.
 
 ### 6.2 Declaration-site lexical scope and default DI
 
