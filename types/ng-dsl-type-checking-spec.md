@@ -229,6 +229,8 @@ context variables, @if aliases, @fragment parameters.
 All three declaration forms are forward-scoped: a name is visible only to the
 nodes that follow it, and does not escape the child list it is declared in. A
 `@fragment` name is also visible inside its own body, for recursion (§10.1).
+Elements count too: a `@let` inside a `<div>` is not visible after `</div>`,
+unlike in Angular today.
 
 The template root is the entry point: `CHECK-NODES(Γ, root.nodes)`, with Γ
 assembled per §1 (SCOPE-RESOLVE).
@@ -1247,8 +1249,8 @@ Any non-input binding form → D032
 Γ ⊢ @derive name = D(...)    producing Γ'
 ```
 
-Block-scoped to enclosing control-flow block. Each `@for` iteration owns an
-independent instance.
+Scoped like `@let` (§11). The instance lives as long as its enclosing view; each
+`@for` iteration owns an independent instance.
 
 ### 9.1 Derivation Declaration Contract
 
