@@ -814,7 +814,7 @@ export const Badge = component({
 export const DataTable = component({
   bindings: {
     rows: input.required<Row[]>(),
-    selected: model<Row | null>(),
+    selected: model<Row | null>(null),
     sort: output<SortEvent>(),
     rowTemplate: fragment<(row: Row) => void>(),
   },
