@@ -652,10 +652,16 @@ parameter types do not themselves need runtime storage. A declaration can reuse
 the `ɵɵtemplate`/`TContainer`/`LContainer` model, or use another representation that
 retains equivalent ownership, lexical captures, and declaration-linked DI.
 
-Fragments are forward-scoped like `@let` and `@derive`, and also visible inside
-their own body. A direct left-to-right allocation scheme therefore works: a local
-fragment is rendered only after its declaration and everything it can capture.
-Recursion needs the fragment's handle to be available inside its own body.
+Standalone fragments are forward-scoped like `@let` and `@derive`, and also
+visible inside their own body. A direct left-to-right allocation scheme therefore
+works for them: a standalone fragment is rendered only after its declaration and
+everything it can capture. Recursion needs the fragment's handle to be available
+inside its own body.
+
+Inline fragments are delivered to the component and are also visible throughout
+its content, in any order. Their handles must therefore all exist before any of
+that content is rendered. They cannot capture a `@let` or `@derive` from the
+content, so this adds no initialization-order problem.
 
 ### 6.2 Declaration-site lexical scope and default DI
 

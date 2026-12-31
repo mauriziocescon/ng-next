@@ -218,7 +218,7 @@ checked left to right with Γ threaded through:
 
   bind(@let name = e)          = { name : T }           (§11)
   bind(@derive name = D(...))  = { name : Signal<T> }   (§9)
-  bind(@fragment name(...))    = { name : Fragment<F> } (§10.1)
+  bind(@fragment name(...))    = { name : Fragment<F> } (§10.1, standalone)
   bind(_)                      = ∅
 
 Each node's own children are checked under its scoped Γ — the @for item and
@@ -700,11 +700,14 @@ node.attrBindings ≠ []   → D011  (attr: is native-only)
                              unknown  → D014
 ∀ model ∈ node.models:     CHECK-MODEL(Γ, B, model)
 ∀ output ∈ node.outputs:   CHECK-OUTPUT(Γ, B, output)
+Γ_content = Γ ∪ { frag.name : Fragment<F_frag>
+                  | frag ∈ node.fragments, frag.origin = "inline" }
+  (F_frag = frag's declared parameter list => void, §10.1)
 ∀ frag ∈ node.fragments where frag.origin = "inline":
-  CHECK-FRAGMENT(Γ, B, frag)
+  CHECK-FRAGMENT(Γ_content, B, frag)
 ∀ frag ∈ node.fragments where frag.origin = "implicitChildren":
   B["children"] : FragmentBinding<() => void>                    → D027
-  CHECK-NODES(Γ, frag.children)
+  CHECK-NODES(Γ_content, frag.children)
 ∀ ref ∈ node.references:   CHECK-REF(Γ, E, ref)
 node.children = []         (nested content is lowered to the
                             "implicitChildren" fragment — §10.2)
@@ -1288,19 +1291,34 @@ standalone: it declares a name without delivering it.
   Γ' = Γ ∪ { name : Fragment<F> } ∪ { p₁: T₁, ..., pₙ: Tₙ }
   CHECK-NODES(Γ', children)
 
-In both cases introduces name : Fragment<F> in its lexical
-template scope, where F = (p₁: T₁, ..., pₙ: Tₙ) => void — the declared
-parameter list (() => void for none), the same form FRAGMENT-SIGNATURE
-requires of a binding. Forward-scoped like @let and @derive: visible to
-the siblings that follow it in source order and to their descendants, and
-inside its own body; not visible before it or outside its child list.
+In both cases name : Fragment<F>, where F = (p₁: T₁, ..., pₙ: Tₙ) => void
+— the declared parameter list (() => void for none), the same form
+FRAGMENT-SIGNATURE requires of a binding. Where the name is visible:
+
+  standalone  forward-scoped like @let and @derive: the siblings that follow
+              it in source order and their descendants, and its own body;
+              not before it or outside its child list
+  inline      throughout the component's content (Γ_content, §5), in any
+              order: the implicit children, the other inline fragments, and
+              its own body; not on the component's own bindings or outside it
 ─────────────────────────────────────────────────────────────────
 ```
 
-A `@render` of a local fragment therefore always comes after everything the
-fragment can capture. A fragment may render itself recursively, but two sibling
-fragments cannot be mutually recursive. Inline delivery to a component does not
-depend on this scope: it matches the binding by name (§10.2).
+A `@render` of a standalone fragment therefore always comes after everything the
+fragment can capture. Such a fragment may render itself recursively, but two
+sibling standalone fragments cannot be mutually recursive.
+
+An inline fragment is always delivered to the component, and the component's
+content can use it too:
+
+```ts
+<Table>
+  @fragment row(i: Item) { <span>{i.desc}</span> } // delivered to Table's `row`
+  @render(row(first()))                            // also rendered in `children`
+</Table>
+```
+
+To render a fragment without delivering it, declare it outside the component.
 
 A standalone declaration is the DSL's local named template — the role
 `<ng-template #name>` plus `ngTemplateOutlet` plays today. It is not an error:
@@ -1349,6 +1367,9 @@ element, delivered to the matching binding and checked by CHECK-FRAGMENT
   prop: fewer parameters are allowed → D026
 - The same name must not also arrive as a fragment prop → D012
 - No duplicate inline fragment with the same name → D028
+- It is checked in Γ_content (§5) plus its parameters. A `@let` or `@derive`
+  directly inside the component belongs to the implicit children, so an inline
+  fragment cannot see it; declare it before the component
 
 **Implicit children:** non-fragment direct child content inside
 `<Component>...</Component>`, lowered to a fragment named `children` with
@@ -1542,7 +1563,7 @@ One example per diagnostic — just enough to show the violation.
 // D001 — unresolved identifier
 <h1>{userName}</h1> // ❌ D001
 
-// D001 — a local @fragment is forward-scoped (§10.1)
+// D001 — a standalone @fragment is forward-scoped (§10.1)
 @render(node(root()))                        // ❌ D001: used before its declaration
 @fragment node(n: TreeNode) {
   <li>{n.label}</li>
