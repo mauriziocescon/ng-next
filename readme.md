@@ -785,14 +785,14 @@ Angular templates are also not plain HTML. They require Angular-specific knowled
 If `.ng` files make co-location the default, they should still preserve Angular's strengths:
 
 - tooling and agents get stable structural markers (`component`, `directive`, `derivation`, `fragment`),
-- declarations are statically analyzable: a module-level `const` initialized with an inline config, inline `bindings` and `setup`, and a literal `providers` list — no spreads, references, or computed keys, so contracts are read from source, not inferred,
+- declarations are statically analyzable: a module-level `const` initialized with an inline config, inline `bindings` and `setup`, and a literal `providers` list — no spreads, references, or computed keys, so a contract's shape (binding names, kinds, requiredness, provider tokens) is read from source; TypeScript infers the types where they aren't written, such as `input(0)` and `expose`,
 - bindings stay explicit, statically typed, and remain the public API surface,
 - `setup` owns component-local logic and runs once at component creation,
 - provider declarations stay separate from setup/template logic,
 - providers can depend on inputs, but not on setup-local variables,
 - component internals stay private: only what `expose` returns is reachable through `ref`.
 
-This keeps the explicit contract model: Angular performs synchronization/wiring, strict checks happen at build time, interface conformance for `bindings` and `expose` stays opt-in via `satisfies`, and component surfaces are inferred from the same declarations that define them.
+This keeps the explicit contract model: Angular performs synchronization/wiring, strict checks happen at build time, interface conformance for `bindings` and `expose` stays opt-in via `satisfies`, and component types are inferred from the same declarations that define them.
 
 ### Boilerplate tax — a known trade-off
 
@@ -949,7 +949,7 @@ export const Nav = component({
     const hasPermissions = signal(false);
 
     return @{
-      <MatButton:a href={'/admin'} disabled={hasPermissions()}>
+      <MatButton:a href={'/admin'} disabled={!hasPermissions()}>
         Admin
       </MatButton:a>
     };

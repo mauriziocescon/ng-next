@@ -777,11 +777,10 @@ native values at native sites and expose values at component/directive sites;
 The compiler can register values directly at explicit sites, avoiding query
 predicate matching. Registration still needs lifecycle/order bookkeeping:
 
-- A single ref used at several sites follows the spec's “last rendered wins” rule
-  in template order. Removing the winning site should reveal a surviving earlier
-  site, or `undefined` when none remains. This fallback is a proposed runtime
-  interpretation; unconditionally clearing on any site's destruction would lose
-  an active match.
+- A single ref used at several sites follows the spec's rule (§3.7): the last
+  active site in rendered template order wins, and removing it reveals the previous
+  active site, or `undefined` when none remains. Unconditionally clearing on any
+  site's destruction would lose an active match.
 - A proposed `refMany` ordering policy is active sites in rendered template order,
   including tracked `@for` moves and view creation/destruction. A one-time append is
   insufficient; internal site identity must distinguish repeated instances.
